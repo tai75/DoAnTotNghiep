@@ -1,35 +1,19 @@
-# Job Connect Backend
+# Job Connect API
 
-Backend REST API cho hệ thống kết nối việc làm tích hợp AI.
+REST API dùng Node.js, Express, Prisma và MySQL. Xem [hướng dẫn chạy Local](../README.md#chạy-local) để cài dependency và kiểm tra source.
 
-## Chạy local
+## Kiểm tra source
 
-```powershell
-Copy-Item .env.example .env
-# Sửa DATABASE_URL và JWT_SECRET trong .env
-npm install
-npm run prisma:generate
-npm run db:push
-npm run dev
-```
+Trong thư mục này, dùng `npm ci`, `npm run prisma:generate`, `npx --no-install prisma validate` và `npm test`. Đặt `DATABASE_URL` theo cú pháp MySQL để validate. Chuỗi 31 migration nằm ở `prisma/migrations/`.
 
-Health check: `GET http://localhost:5000/api/health`
+## Điều kiện khởi động API
 
-## API hiện có
+`npm start` gọi `src/server.js`. Verifier chạy trước khi mở cổng HTTP. Startup policy **Required** ghim SHA-256 của profile theo môi trường. Với một môi trường đã được phê duyệt, người vận hành cấp profile khớp digest tại `src/config/startup-activation-profile.json` qua kênh riêng. Cấu hình riêng gồm kết nối writer và reader, chứng thực disposition đã ký và `STORAGE_ROOT`. Giữ các tệp và giá trị kích hoạt ngoài Git.
 
-- `POST /api/auth/register` - đăng ký ứng viên hoặc nhà tuyển dụng
-- `POST /api/auth/login` - đăng nhập và nhận JWT
-- `GET /api/jobs` - danh sách việc làm đã đăng
-- `GET /api/jobs/:id` - chi tiết việc làm
-- `POST /api/jobs` - nhà tuyển dụng tạo tin
-- `GET /api/companies/:id` - thông tin công ty
-- `PATCH /api/companies/me` - nhà tuyển dụng cập nhật công ty
-- `POST /api/applications/jobs/:jobId` - ứng viên ứng tuyển
-- `GET /api/applications/me` - ứng viên xem hồ sơ đã ứng tuyển
-- `PATCH /api/applications/:id/status` - nhà tuyển dụng cập nhật trạng thái
+### Thẩm định môi trường mới
 
-## Database
+Để cấp một profile hợp lệ, người vận hành phải đối chiếu danh tính MySQL, quyền chỉ đọc của reader, tên và checksum toàn bộ ledger migration, schema của Prisma Client đã generate, disposition và inventory kho CV. Các giá trị đó phải thuộc cùng một môi trường. Sau khi thẩm định, profile và policy ghim digest của nó phải được phê duyệt và niêm phong trong bundle đích ở chế độ Required.
 
-- Schema nguồn: `prisma/schema.prisma`
-- Tạo database MySQL ban đầu: `database/init.sql`
-- Hướng dẫn: `database/README.md`
+Verifier hiện hành chỉ chấp nhận inventory theo điều kiện legacy đã nghiệm thu, gồm đúng một tham chiếu lịch sử không có file khả dụng đã được xác minh và không có tệp được xác định là mồ côi có thể dọn. Vì vậy MySQL trắng với kho tệp trống chưa đáp ứng gate, kể cả sau khi áp dụng đủ migration. **Chưa có quy trình cấp phát hoàn chỉnh cho môi trường mới từ source công bố.**
+
+Khi môi trường đã qua activation, `GET /api/health/live` kiểm tra tiến trình và `GET /api/health/ready` kiểm tra kết nối MySQL.

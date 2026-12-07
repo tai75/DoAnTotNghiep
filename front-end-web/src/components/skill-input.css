@@ -1,0 +1,18 @@
+.skill-input { display: grid; gap: var(--space-2); min-width: 0; }
+.skill-input-controls { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); }
+.skill-input-controls .ui-field { flex: 1 1 240px; min-width: 0; }
+.skill-input-suggestions, .profile-skill-tags { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.skill-input-suggestions .ui-button, .profile-skill-tag { overflow-wrap: anywhere; max-width: 100%; }
+.profile-skill-tags { list-style: none; padding: 0; }
+.profile-skill-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-primary-soft);
+}
+.profile-skill-tag span { min-width: 0; overflow-wrap: anywhere; }
+.profile-skill-tag .ui-button { min-inline-size: 44px; min-block-size: 44px; }
+.job-selected-skill strong { min-width: 0; overflow-wrap: anywhere; }

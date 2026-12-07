@@ -1,0 +1,93 @@
+.admin-job-table :is(td, th),
+.admin-job-detail :is(h2, dd, p, .ui-badge) {
+  overflow-wrap: anywhere;
+}
+
+.admin-job-title {
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+.admin-job-row-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+@media (min-width: 1280px) {
+  .admin-job-table { table-layout: fixed; }
+  .admin-job-table th:nth-child(1) { width: 29%; }
+  .admin-job-table th:nth-child(2) { width: 17%; }
+  .admin-job-table th:nth-child(3) { width: 14%; }
+  .admin-job-table th:nth-child(4) { width: 15%; }
+  .admin-job-table th:nth-child(5) { width: 25%; }
+  .admin-job-table .ui-badge,
+  .admin-job-row-actions button { white-space: nowrap; }
+  .admin-job-row-actions :is(.approve-button, .reject-button) { min-height: 32px; }
+}
+
+.admin-job-detail-status {
+  margin-bottom: var(--space-4);
+}
+
+.admin-job-rejection {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-danger) 5%, var(--color-surface));
+}
+
+.admin-job-rejection h3,
+.admin-job-detail-section h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--type-form-label);
+}
+
+.admin-job-rejection h3 { color: var(--color-danger); }
+
+.admin-job-rejection p,
+.admin-job-detail-section p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.admin-job-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-4) 0;
+  border-block: 1px solid var(--color-border);
+}
+
+.admin-job-facts dt { color: var(--color-muted); font-size: var(--type-caption); }
+.admin-job-facts dd { margin: var(--space-1) 0 0; }
+.admin-job-detail-section { margin-bottom: var(--space-4); }
+
+.admin-job-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 1024px) {
+  .ui-modal.admin-job-detail {
+    inline-size: calc(100% - 48px);
+    max-inline-size: 1060px;
+  }
+
+  .admin-job-detail > .ui-modal-heading {
+    position: sticky;
+    inset-block-start: calc(-1 * var(--space-6));
+    z-index: 1;
+    margin-block-start: calc(-1 * var(--space-6));
+    padding-block: var(--space-6) var(--space-3);
+    background: var(--color-surface);
+  }
+
+  .admin-job-detail > .ui-modal-heading .ui-icon-button { flex: none; }
+  .admin-job-detail .admin-job-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

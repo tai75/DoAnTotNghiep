@@ -1,0 +1,304 @@
+.app-shell-workspace {
+  --role-sidebar-width: 244px;
+  background: var(--color-page);
+}
+
+.app-shell-workspace .app-header-inner { max-width: none; }
+.app-shell-workspace .app-search,
+.app-shell-workspace .app-nav { display: none; }
+.app-shell-workspace .app-actions { margin-inline-start: auto; }
+.app-shell-workspace .app-brand-name { display: inline; }
+
+@media (min-width: 901px) {
+  .app-shell:not(.app-shell-workspace) > .app-content > :is(
+    .profile-shell, .messages-page, .my-jobs-page, .candidate-interviews, .invitations-page, .alerts-page
+  ) {
+    box-sizing: border-box;
+    inline-size: 100%;
+    max-inline-size: 1120px;
+    margin-inline: auto;
+    padding-inline: var(--space-6);
+  }
+  .app-shell:not(.app-shell-workspace) > .app-content > :is(.profile-shell, .messages-page) {
+    max-inline-size: calc(var(--content-width) + 2 * var(--page-gutter));
+    padding-inline: var(--page-gutter);
+  }
+  .app-shell:not(.app-shell-workspace) > .app-content > .profile-shell { background: transparent; }
+  .app-content > .alerts-page > .simple-page-header { max-inline-size: none; margin-inline: 0; }
+  .app-content > .profile-shell .upload-action {
+    min-block-size: 44px;
+    align-content: center;
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+  }
+  .app-content > .profile-shell .upload-box:hover .upload-action { background: var(--color-primary-hover); }
+}
+
+@media (min-width: 761px) {
+  .app-shell-workspace { --role-sidebar-width: 256px; }
+  .role-workspace-sidebar { padding: var(--space-6) var(--space-3); }
+  .role-workspace-sidebar nav { margin-block: 0 var(--space-5); gap: 3px; }
+  .role-workspace-sidebar nav a { position: relative; min-block-size: 46px; padding-inline: 14px; }
+  .role-workspace-sidebar a[aria-current='page'] { box-shadow: inset 3px 0 0 var(--color-primary); font-weight: 700; }
+  .role-workspace-sidebar :is(a, button) > span { flex: 0 0 20px; font-size: 17px; }
+  .role-workspace-sidebar-footer :is(a, button) { padding-inline: 14px; }
+  .role-workspace-layout > .app-content { min-block-size: calc(100svh - var(--header-height)); }
+}
+
+.role-workspace-layout {
+  display: grid;
+  grid-template-columns: var(--role-sidebar-width) minmax(0, 1fr);
+  min-block-size: calc(100svh - var(--header-height));
+}
+
+.role-workspace-layout > .app-content { min-inline-size: 0; padding-bottom: 0; }
+.role-workspace-sidebar {
+  position: sticky;
+  inset-block-start: calc(var(--header-height) + 1px);
+  display: flex;
+  flex-direction: column;
+  block-size: calc(100svh - var(--header-height) - 1px);
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--color-border);
+  padding: var(--space-5) var(--space-3);
+  background: var(--color-surface);
+}
+.role-workspace-profile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  background: var(--color-surface-muted);
+}
+.role-workspace-profile > span { min-inline-size: 0; }
+.role-workspace-profile strong,
+.role-workspace-profile small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-workspace-profile strong { color: var(--color-ink); font-size: var(--type-caption); }
+.role-workspace-profile small { color: var(--color-muted); font-size: var(--font-xs); }
+.role-workspace-sidebar nav { display: grid; align-content: start; gap: var(--space-1); margin-block: var(--space-5); }
+.role-workspace-sidebar nav a,
+.role-workspace-sidebar-footer :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 44px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  color: var(--color-muted);
+  background: transparent;
+  font: inherit;
+  font-size: var(--type-navigation);
+  font-weight: 600;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.role-workspace-sidebar :is(a, button) > span { inline-size: 18px; color: var(--color-primary); text-align: center; }
+.role-workspace-sidebar nav a:hover,
+.role-workspace-sidebar-footer :is(a, button):hover { color: var(--color-primary-strong); background: var(--color-surface-hover); }
+.role-workspace-sidebar nav a.active,
+.role-workspace-sidebar-footer a.active { color: var(--color-primary-strong); background: var(--color-primary-soft); }
+.role-workspace-sidebar :is(a, button):focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.role-workspace-sidebar-footer { display: grid; gap: var(--space-1); margin-block-start: auto; border-block-start: 1px solid var(--color-border); padding-block-start: var(--space-3); }
+
+.app-shell-workspace :is(.admin-shell, .recruiter-shell) { display: block; min-block-size: calc(100svh - var(--header-height)); background: var(--color-page); }
+.app-shell-workspace :is(.admin-main, .recruiter-main, .recruiter-interviews) { box-sizing: border-box; max-inline-size: 1480px; margin-inline: auto; padding: clamp(20px, 2.5vw, 36px); }
+.app-shell-workspace :is(.admin-header, .recruiter-header) { align-items: center; margin-block-end: var(--space-6); }
+.app-shell-workspace :is(.stat-card, .recruiter-stat-grid article, .recruiter-card, .admin-chart-card, .data-table-wrap, .admin-filters) {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+.app-shell-workspace :is(.stat-card, .recruiter-stat-grid article) { min-block-size: 116px; padding: var(--space-5); }
+.app-shell-workspace :is(.stat-card, .recruiter-stat-grid article) strong { color: var(--color-primary-strong); }
+.app-shell-workspace :is(.data-table th, .data-table td) { padding: var(--space-3) var(--space-4); }
+.app-shell-workspace .data-table th { color: var(--color-muted); }
+.app-shell-workspace .data-table td { color: var(--color-ink); }
+.app-shell-workspace .data-table tbody tr:hover { background: var(--color-surface-muted); }
+.app-shell-workspace :is(.approve-button, .reject-button, .refresh-button, .table-link) { min-block-size: 40px; border-radius: var(--radius-sm); font: inherit; font-size: var(--type-caption); font-weight: 700; cursor: pointer; }
+.app-shell-workspace :is(.approve-button, .reject-button) { padding: 8px 12px; }
+.app-shell-workspace :is(.approve-button, .reject-button, .refresh-button, .table-link, .data-table-wrap):focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.app-shell-workspace :is(.admin-filters, .talent-filters, .recruiter-form) :is(input, select, textarea) { min-block-size: 44px; border-color: var(--color-border); border-radius: var(--radius-sm); }
+.app-shell-workspace :is(.admin-filters, .talent-filters, .recruiter-form) :is(input, select, textarea):focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+@media (min-width: 901px) {
+  .app-shell-workspace .job-wizard label:has(> input[type='checkbox']) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .app-shell-workspace .job-wizard input[type='checkbox'] {
+    flex: none;
+    inline-size: 20px;
+    block-size: 20px;
+    min-block-size: 0;
+    padding: 0;
+    margin: 0;
+    accent-color: var(--color-primary);
+  }
+}
+.app-shell-workspace .recruiter-confirm { display: grid; gap: var(--space-5); color: var(--color-ink); }
+.app-shell-workspace .recruiter-confirm p { margin: 0; }
+.app-shell-workspace .recruiter-confirm label { display: grid; gap: var(--space-2); font-weight: 600; }
+.app-shell-workspace .recruiter-confirm textarea { min-block-size: 96px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-3); font: inherit; }
+.app-shell-workspace .recruiter-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
+.app-shell-workspace .recruiter-confirm-actions .danger-button { min-block-size: 44px; border-radius: var(--radius-sm); padding: 9px 15px; }
+.app-shell-workspace .recruiter-overview-work { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin-block-end: var(--space-6); }
+.app-shell-workspace .recruiter-overview-work .recruiter-card { margin: 0; padding: var(--space-5); }
+.app-shell-workspace .recruiter-overview-work .section-heading { align-items: start; gap: var(--space-2); margin-block-end: var(--space-3); }
+.app-shell-workspace .recruiter-overview-work .section-heading h2 { margin: 0; font-size: var(--type-card); }
+.app-shell-workspace .recruiter-overview-work .section-heading a { color: var(--color-primary-strong); font-size: var(--type-caption); font-weight: 700; text-decoration: none; }
+.role-worklist { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.role-worklist li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); border-block-start: 1px solid var(--color-border); padding-block: var(--space-3); }
+.role-worklist li > span { min-inline-size: 0; }
+.role-worklist li :is(strong, small) { display: block; overflow-wrap: anywhere; }
+.role-worklist li strong { font-size: var(--type-caption); }
+.role-worklist li small { color: var(--color-muted); font-size: var(--font-xs); }
+.role-worklist li a { flex: none; color: var(--color-primary-strong); font-size: var(--type-caption); font-weight: 700; }
+.role-worklist-empty { margin: 0; color: var(--color-muted); font-size: var(--type-caption); line-height: 1.6; }
+.app-shell-workspace .recruiter-chart-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.app-shell-workspace .recruiter-chart-grid .recruiter-card { min-inline-size: 0; }
+.app-shell-workspace .job-status-tabs span { border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-muted); color: var(--color-ink); }
+.app-shell-workspace .recruiter-job-heading { flex-wrap: wrap; }
+.app-shell-workspace .recruiter-job-heading h2 { margin-inline-end: auto; }
+.app-shell-workspace .recruiter-job-heading label { display: grid; gap: var(--space-1); color: var(--color-muted); font-size: var(--type-caption); font-weight: 700; }
+.app-shell-workspace .recruiter-job-heading select { min-block-size: 44px; min-inline-size: 160px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 8px; background: var(--color-surface); font: inherit; }
+.app-shell-workspace .recruiter-alert { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.app-shell-workspace .role-success { margin-block: 0 var(--space-5); border: 1px solid #b9dbc7; border-radius: var(--radius-sm); padding: var(--space-3) var(--space-4); color: var(--color-success); background: #effaf3; }
+@media (min-width: 901px) {
+  .app-shell-workspace .recruiter-job-heading { align-items: center; }
+  .app-shell-workspace .recruiter-job-heading h2 { margin-block: 0; }
+  .app-shell-workspace .recruiter-job-heading label { display: flex; align-items: center; gap: var(--space-2); }
+  .app-shell-workspace .recruiter-loading {
+    padding: var(--space-10) var(--space-4);
+    color: var(--color-muted);
+    font-size: var(--type-navigation);
+    font-weight: 600;
+  }
+  .admin-queue-empty .ui-empty-state { justify-items: start; padding: var(--space-6) var(--space-4); text-align: start; }
+  .admin-queue-empty .ui-empty-state p { margin: 0; }
+}
+.app-shell-workspace .status-pill { font-size: var(--font-xs); }
+.app-shell-workspace .status-pill:is(.reviewing, .interviewing) { background: var(--color-primary-soft); color: var(--color-primary-strong); }
+.app-shell-workspace .status-pill:is(.shortlisted, .offered, .accepted) { background: #e9f7ef; color: var(--color-success); }
+.app-shell-workspace .status-pill:is(.rejected, .withdrawn) { background: #fff0f1; color: var(--color-danger); }
+.app-shell-workspace .stat-grid { margin-block-end: var(--space-5); }
+@media (width < 1280px) {
+  .app-shell-workspace .admin-kpi-row--operations .stat-card:first-child { border-color: var(--color-primary); background: var(--color-primary-soft); }
+  .app-shell-workspace .admin-kpi-row--operations .stat-card:first-child span { color: var(--color-primary-strong); }
+}
+.app-shell-workspace .stat-card small { color: var(--color-muted); font-size: var(--font-xs); }
+.app-shell-workspace .admin-priority-section { margin-block: var(--space-5) var(--space-8); }
+.app-shell-workspace .admin-priority-section .section-heading { margin-block-end: var(--space-4); }
+.app-shell-workspace .admin-chart-grid { margin-block: var(--space-5) var(--space-8); }
+.app-shell-workspace .admin-chart-empty-overview { border: 1px dashed var(--color-border); border-radius: var(--radius-md); padding: var(--space-5); color: var(--color-muted); background: var(--color-surface); }
+.app-shell-workspace .admin-chart-empty-overview h2 { margin: 0 0 var(--space-2); color: var(--color-ink); font-size: var(--type-card); }
+.app-shell-workspace .admin-chart-empty-overview p { margin: 0; }
+.app-shell-workspace .admin-kpi-warning { margin-block: var(--space-4); border: 1px solid #e4bd7f; border-radius: var(--radius-sm); padding: var(--space-3) var(--space-4); color: var(--color-warning); background: #fff8eb; font-size: var(--type-caption); }
+.app-shell-workspace .admin-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto; align-items: end; gap: var(--space-3); }
+.app-shell-workspace .admin-filters label { min-inline-size: 0; }
+.app-shell-workspace .admin-filters :is(input, select) { inline-size: 100%; min-inline-size: 0; }
+.app-shell-workspace .admin-filters :is(.primary-button, .ghost-button) { min-inline-size: 88px; }
+@media (min-width: 1101px) {
+  .app-shell-workspace .admin-filters { display: flex; flex-wrap: wrap; }
+  .app-shell-workspace .admin-filters > label { flex: 1 1 180px; }
+  .app-shell-workspace .admin-verification-filters > label { flex: 0 1 240px; }
+  .app-shell-workspace .admin-filters > .ui-button { flex: 0 0 auto; }
+}
+.app-shell-workspace .talent-page { box-sizing: border-box; max-inline-size: 1480px; padding: clamp(20px, 2.5vw, 36px); }
+.app-shell-workspace .talent-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); padding: var(--space-5); box-shadow: var(--shadow-sm); }
+.app-shell-workspace .talent-skill-filter,
+.app-shell-workspace .talent-advanced,
+.app-shell-workspace .talent-actions { grid-column: 1 / -1; }
+.app-shell-workspace .talent-skill-filter { max-block-size: 184px; overflow: auto; border-block-end: 1px solid var(--color-border); padding-block-end: var(--space-3); }
+.app-shell-workspace .talent-advanced { border-block-start: 1px solid var(--color-border); padding-block-start: var(--space-3); }
+.app-shell-workspace .talent-advanced summary { min-block-size: 44px; align-content: center; color: var(--color-primary-strong); font-weight: 700; cursor: pointer; }
+.app-shell-workspace .talent-advanced-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); padding-block: var(--space-3); }
+.app-shell-workspace .talent-actions { justify-content: flex-end; }
+.app-shell-workspace .talent-filter-toggle { display: none; }
+.app-shell-workspace .talent-list { display: grid; gap: var(--space-3); }
+.app-shell-workspace .talent-row { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--color-surface); }
+.app-shell-workspace .talent-row:last-child { border-block-end: 1px solid var(--color-border); }
+.app-shell-workspace .talent-empty { margin: 0; border: 1px dashed var(--color-border); border-radius: var(--radius-sm); padding: var(--space-6); color: var(--color-muted); text-align: center; }
+.app-shell-workspace .company-logo-row { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--color-surface-muted); }
+.app-shell-workspace .company-logo-row label { min-inline-size: 0; }
+.app-shell-workspace .company-logo-row input { max-inline-size: 100%; }
+@media (min-width: 901px) {
+  .app-shell-workspace .recruiter-interviews { inline-size: 100%; }
+  .recruiter-interviews .interviews-header { align-items: center; margin-block-end: var(--space-6); }
+  .recruiter-interviews .interview-header-actions { justify-content: flex-end; }
+  .recruiter-interviews .recruiter-interview-back {
+    color: var(--color-primary-strong);
+    font-size: var(--type-navigation);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .recruiter-interviews .recruiter-interview-back:hover { text-decoration: underline; }
+  .recruiter-interviews .recruiter-interview-back:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
+  .app-shell-workspace .job-wizard :is(.job-skill-fieldset, .question-editor) {
+    min-inline-size: 0;
+    margin: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+  .app-shell-workspace .job-wizard fieldset > legend {
+    padding-inline: var(--space-2);
+    color: var(--color-ink);
+    font-size: var(--type-form-label);
+    font-weight: 700;
+  }
+}
+.app-shell-workspace .interview-card { border-color: var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); }
+.app-shell-workspace .interview-card button { min-block-size: 44px; }
+.app-shell-workspace .messages-page { box-sizing: border-box; max-inline-size: 1480px; padding: clamp(20px, 2.5vw, 36px); }
+.app-shell-workspace .messages-layout { border-color: var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); }
+.app-shell-workspace .message-thread { min-block-size: 68px; }
+.app-shell-workspace .message-thread:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
+.app-shell-workspace .messages-empty { display: grid; gap: var(--space-2); margin: var(--space-5); border: 1px dashed var(--color-border); border-radius: var(--radius-sm); padding: var(--space-5); color: var(--color-muted); text-align: center; }
+.app-shell-workspace .messages-empty strong { color: var(--color-ink); }
+.app-shell-workspace .messages-empty p { margin: 0; }
+
+@media (max-width: 980px) {
+  .app-shell-workspace { --role-sidebar-width: 204px; }
+  .app-shell-workspace .app-brand-name { display: none; }
+  .app-shell-workspace .recruiter-overview-work { grid-template-columns: 1fr; }
+  .app-shell-workspace .admin-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-shell-workspace .talent-advanced-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .role-workspace-layout { display: block; min-block-size: 100svh; }
+  .role-workspace-sidebar { display: none; }
+  .role-workspace-layout > .app-content { padding-block-end: calc(156px + env(safe-area-inset-bottom)); }
+  .app-shell-workspace :is(.admin-main, .recruiter-main) { padding: var(--space-5) 14px; }
+  .app-shell-workspace .app-brand-name { display: none; }
+  .app-shell-workspace .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-shell-workspace .recruiter-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-shell-workspace :is(.stat-card, .recruiter-stat-grid article) { min-block-size: 106px; padding: var(--space-4); }
+  .app-shell-workspace .recruiter-chart-grid { grid-template-columns: 1fr; }
+  .app-shell-workspace .admin-filters { grid-template-columns: 1fr; }
+  .app-shell-workspace .talent-page,
+  .app-shell-workspace .recruiter-interviews,
+  .app-shell-workspace .messages-page { padding: var(--space-5) 14px; }
+  .app-shell-workspace .talent-filter-toggle { display: block; inline-size: 100%; min-block-size: 44px; margin-block-end: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-primary-strong); background: var(--color-surface); font: inherit; font-weight: 700; }
+  .app-shell-workspace .talent-filters { display: none; grid-template-columns: 1fr; padding: var(--space-4); }
+  .app-shell-workspace .talent-filters.is-open { display: grid; }
+  .app-shell-workspace .talent-advanced-grid { grid-template-columns: 1fr; }
+  .app-shell-workspace .talent-row { grid-template-columns: auto minmax(0, 1fr); }
+  .app-shell-workspace .talent-row > .talent-score { grid-column: 2; }
+  .app-shell-workspace .talent-row > div:last-child { grid-column: 2; }
+}
+@media (max-width: 760px) {
+  html:has(.app-shell-workspace) { scroll-padding-bottom: calc(156px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 375px) {
+  .app-shell-workspace .stat-grid { gap: var(--space-2); }
+  .app-shell-workspace .recruiter-stat-grid { gap: var(--space-2); }
+}
+@media (max-width: 340px) {
+  .app-shell-workspace .recruiter-stat-grid { grid-template-columns: 1fr; }
+}

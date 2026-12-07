@@ -1,0 +1,74 @@
+.messages-page { max-width: 1120px; margin: 0 auto; padding: 32px 5%; }
+.messages-layout { display: grid; grid-template-columns: 300px 1fr; min-height: 520px; border: 1px solid #dfe3eb; border-radius: 14px; overflow: hidden; background: #fff; }
+.messages-layout aside { border-right: 1px solid #e6eaf0; }
+.message-thread { display: block; position: relative; width: 100%; padding: 16px; border: 0; border-bottom: 1px solid #edf0f4; background: #fff; text-align: left; cursor: pointer; }
+.message-thread.active { background: #eef6ff; }
+.message-thread > .ui-avatar { display: none; }
+.message-thread strong, .message-thread small { display: block; padding-right: 24px; }
+.message-thread small { margin-top: 5px; overflow: hidden; color: #64748b; text-overflow: ellipsis; white-space: nowrap; }
+.message-thread b { position: absolute; top: 16px; right: 14px; border-radius: 999px; padding: 2px 7px; color: #fff; background: #1769aa; font-size: 11px; }
+.message-unread-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.message-panel { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
+.message { align-self: flex-start; max-width: 75%; }
+.message.own { align-self: flex-end; text-align: right; }
+.message span { display: block; border-radius: 12px; padding: 10px 13px; background: #f1f5f9; }
+.message.own span { color: #fff; background: #1769aa; }
+.message time { display: block; margin-top: 4px; color: #64748b; font-size: 11px; }
+.message-panel form { display: flex; gap: 10px; align-items: flex-end; margin-top: auto; }
+.message-panel textarea { min-height: 72px; flex: 1; resize: vertical; }
+.messages-mobile-back { display: none; }
+.message-thread-job { display: block; margin-block-start: 3px; color: var(--color-primary-strong); font-size: var(--type-caption); overflow-wrap: anywhere; }
+.message-panel-feedback.success:empty { margin: 0; padding: 0; }
+.recruiter-messages .message-panel-feedback.success:not(:empty) { color: var(--color-success); font-weight: 600; }
+@media (min-width: 701px) {
+  .messages-page { box-sizing: border-box; width: 100%; min-width: 0; max-width: 1220px; padding: 32px 24px 72px; }
+  .messages-page > header { margin-bottom: 22px; }
+  .messages-page > header h1 { margin: 0 0 6px; font-size: var(--type-page); }
+  .messages-page > header p { margin: 0; color: var(--color-muted); }
+  .recruiter-messages > header .recruiter-messages-eyebrow { margin-block-end: var(--space-2); color: var(--color-primary-strong); }
+  .messages-layout { grid-template-columns: minmax(260px, 32%) minmax(0, 1fr); min-height: 590px; border-color: var(--color-border); background: var(--color-surface); }
+  .messages-layout aside { min-width: 0; border-color: var(--color-border); background: var(--color-surface-muted); }
+  .messages-list-state { padding: 20px; color: var(--color-muted); }
+  .messages-list-state a { color: var(--color-primary-strong); font-weight: 700; }
+  .message-thread { display: flex; align-items: center; gap: 10px; min-height: 78px; border-inline-start: 4px solid transparent; border-bottom-color: var(--color-border); background: var(--color-surface); color: var(--color-ink); }
+  .message-thread.active { border-inline-start-color: var(--color-primary); background: var(--color-primary-soft); }
+  .message-thread > .ui-avatar { display: inline-flex; }
+  .message-thread.active > .ui-avatar { background: var(--color-surface); }
+  .message-thread-copy { flex: 1; min-width: 0; }
+  .message-thread strong, .message-thread small { padding: 0; }
+  .message-thread strong { overflow-wrap: anywhere; }
+  .message-thread small { margin-top: 4px; color: var(--color-muted); }
+  .message-thread b { position: static; flex: 0 0 auto; background: var(--color-primary); color: var(--color-on-primary); }
+  .message-thread:hover { background: var(--color-primary-soft); }
+  .message-thread:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; }
+  .message-panel { min-width: 0; padding: 0; gap: 0; }
+  .message-panel-heading { display: grid; gap: 4px; overflow-wrap: anywhere; border-bottom: 1px solid var(--color-border); padding: 18px 24px; }
+  .message-panel-heading h2 { margin: 0; font-size: 1.05rem; }
+  .message-panel-heading span { color: var(--color-muted); font-size: .875rem; }
+  .message-history { display: flex; flex: 1; flex-direction: column; gap: 14px; overflow-y: auto; max-height: 490px; padding: 24px; }
+  .message { min-width: 0; }
+  .message span { overflow-wrap: anywhere; white-space: pre-wrap; background: var(--color-surface-muted); color: var(--color-ink); }
+  .message.own span { background: var(--color-primary); color: var(--color-on-primary); text-align: start; }
+  .message time { color: var(--color-muted); }
+  .messages-panel-empty { align-self: center; }
+  .message-panel-feedback { margin: 0; padding: 12px 24px; color: var(--color-muted); overflow-wrap: anywhere; }
+  .message-panel-feedback.error { color: var(--color-danger); }
+  .message-panel form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; border-top: 1px solid var(--color-border); gap: 8px 14px; margin: 0; padding: 16px 24px; }
+  .message-panel textarea { box-sizing: border-box; min-height: 50px; max-height: 160px; }
+  .message-panel form button { min-height: 50px; }
+}
+@media (max-width: 700px) {
+  .messages-page { padding: 20px 12px 88px; }
+  .messages-page > header h1 { font-size: 28px; }
+  .messages-layout { grid-template-columns: 1fr; min-height: calc(100dvh - 260px); }
+  .messages-layout aside { border: 0; max-height: none; overflow-y: auto; }
+  .message-panel { display: none; min-height: calc(100dvh - 260px); padding: 14px 12px; }
+  .messages-layout:has(.message-thread.active) aside { display: none; }
+  .messages-layout:has(.message-thread.active) .message-panel { display: flex; }
+  .messages-mobile-back { background: #fff; border: 0; color: var(--color-primary-strong); display: block; font-weight: 700; min-height: 44px; padding: 8px 16px; text-align: left; width: 100%; }
+  .message { max-width: 88%; overflow-wrap: anywhere; }
+  .message-panel-heading h2 { margin: 0; font-size: inherit; }
+  .message-panel form { align-items: stretch; flex-direction: column; }
+  .message-panel textarea { box-sizing: border-box; min-height: 64px; width: 100%; }
+  .message-panel form button { min-height: 44px; }
+}

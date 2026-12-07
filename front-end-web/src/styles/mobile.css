@@ -1,0 +1,216 @@
+/* Match the shell's phone breakpoint and reserve room for the fixed controls. */
+html {
+  scroll-padding-block-end: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+.app-header-inner .app-actions .app-register-link {
+  display: inline-flex;
+  min-block-size: 44px;
+  padding-inline: var(--space-3);
+}
+
+.app-shell .app-mobile-nav {
+  gap: var(--space-1);
+  padding-inline: max(var(--space-2), env(safe-area-inset-left, 0px))
+    max(var(--space-2), env(safe-area-inset-right, 0px));
+}
+
+.app-shell .app-mobile-nav :is(a, button) {
+  min-inline-size: 44px;
+  min-block-size: 56px;
+  padding-inline: 2px;
+  text-align: center;
+  white-space: normal;
+}
+
+#root:has(> .chat-widget) .app-mobile-nav {
+  padding-inline-end: calc(60px + env(safe-area-inset-right, 0px));
+}
+
+#root > .chat-widget {
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  bottom: calc(13px + env(safe-area-inset-bottom, 0px) + var(--chat-keyboard-offset, 0px));
+}
+
+#root > .chat-widget .chat-toggle {
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: var(--radius-md);
+}
+
+#root > .chat-widget .chat-panel {
+  inline-size: calc(100vw - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  max-block-size: calc(100vh - 84px);
+  max-block-size: calc(var(--chat-visible-height, 100dvh) - 84px);
+}
+
+.app-header:has(.app-notification-popover) {
+  z-index: var(--z-dropdown);
+}
+
+.app-header .notification-layer,
+.app-header .app-notification-popover {
+  bottom: 0;
+}
+
+.app-header .app-notification-popover {
+  max-block-size: calc(100vh - 16px);
+  max-block-size: calc(100dvh - 16px);
+  padding-block-end: env(safe-area-inset-bottom, 0px);
+}
+
+body:has(.app-notification-popover) #root > .chat-widget {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.app-shell .app-content:has(> .public-footer) {
+  padding-block-end: 0;
+}
+
+#root .app-content > .public-footer .public-footer-inner {
+  padding-block-end: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+.public-footer .public-footer-group {
+  max-inline-size: none;
+}
+
+.home-page :is(.home-arrow, .home-save-job) {
+  inline-size: 44px;
+  block-size: 44px;
+}
+
+.public-jobs-page:has(.public-job-list.has-detail) .public-jobs-hero {
+  display: none;
+}
+
+.public-jobs-page .public-detail-back {
+  margin-block-end: var(--space-3);
+}
+
+.public-jobs-page .public-advanced-filters > summary {
+  min-block-size: 44px;
+  align-content: center;
+}
+
+.public-jobs-page .public-active-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+
+.public-jobs-page .public-active-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-primary-strong);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.public-jobs-page .public-active-filters button > span:first-child {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.public-jobs-page .public-active-filters button > span:last-child {
+  align-self: flex-start;
+  flex: none;
+}
+
+.app-content .profile-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: visible;
+}
+
+.app-content .profile-tabs button {
+  inline-size: 100%;
+  padding-inline: var(--space-2);
+}
+
+.app-content .profile-tabs button:last-child {
+  grid-column: 1 / -1;
+}
+
+.role-workspace-layout .data-table-wrap {
+  max-inline-size: 100%;
+  scrollbar-width: thin;
+}
+
+.role-workspace-layout .data-table-wrap:has(td:not([colspan]))::before {
+  content: 'Vuốt ngang để xem thêm';
+  display: block;
+  position: sticky;
+  inset-inline-start: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-muted);
+  color: var(--color-muted);
+  font-size: var(--type-caption);
+}
+
+.role-workspace-layout .data-table-wrap button {
+  min-block-size: 44px;
+}
+
+.messages-page .messages-layout {
+  grid-template-columns: minmax(0, 1fr);
+  min-block-size: 0;
+}
+
+.messages-page .messages-layout.has-selection aside {
+  display: none;
+}
+
+.messages-page .messages-layout.has-selection .message-panel {
+  display: flex;
+  min-block-size: 0;
+}
+
+.message-panel .message-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-block-size: max(12rem, calc(100dvh - 25rem));
+  overflow-y: auto;
+}
+
+.message-panel .message span {
+  white-space: pre-wrap;
+}
+
+.cv-editor-main .cv-workspace,
+.cv-editor-main .cv-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cv-editor-main :is(.cv-fields input:not([type='checkbox']), .cv-fields textarea) {
+  font-size: var(--type-body);
+  min-block-size: 44px;
+}
+
+.cv-editor-main .cv-rename {
+  flex-wrap: wrap;
+}
+
+.cv-editor-main .cv-name-field {
+  flex: 1 1 100%;
+}
+
+.cv-editor-main :is(.cv-section-heading button, .cv-section-actions .ui-button, .cv-tools .ui-button, .cv-tools select) {
+  min-block-size: 44px;
+}
+
+.cv-editor-main .cv-preview-footer {
+  flex-wrap: wrap;
+}

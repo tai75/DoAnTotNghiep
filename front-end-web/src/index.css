@@ -1,0 +1,23 @@
+html, body, #root { min-height: 100%; }
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-padding-block-end: calc(84px + env(safe-area-inset-bottom, 0px)); }
+body { margin: 0; background: var(--color-page); color: var(--color-ink); font-family: var(--font-family); font-weight: var(--font-weight-regular); overflow-wrap: break-word; }
+:where(dialog, pre, code, kbd, samp), button, input, select, textarea, option, optgroup { font-family: var(--font-family); }
+input::file-selector-button { font-family: inherit; }
+button:disabled { cursor: not-allowed; }
+/* The approved photographic Hero has its own keyboard indicator palette. */
+.home-hero { --color-focus: #b56a12; }
+:where(a, button, input, select, textarea, [tabindex]):focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
+:where(img, video) { max-inline-size: 100%; block-size: auto; }
+img[data-company-logo][class] { object-fit: scale-down; padding: 4px; background: var(--color-surface); }
+
+@media (min-width: 901px) {
+  :is(.home-page, .public-jobs-page, .companies-page, .candidate-page, .recruiter-main, .admin-main) .eyebrow { font-size: var(--type-eyebrow); }
+  :is(.admin-main, .recruiter-main) .data-table td small,
+  :is(.admin-main, .recruiter-main) .stat-card small,
+  .app-shell-workspace :is(.admin-main, .recruiter-main) .status-pill,
+  .admin-main .admin-company-table .ui-badge,
+  .chat-widget .chat-panel-header small { font-size: var(--type-caption); line-height: 1.4; }
+}
+@media (pointer: coarse) { :where(button, select, input:not([type='checkbox'], [type='radio']), textarea) { min-block-size: 44px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }

@@ -1,0 +1,31 @@
+.recruiter-job-heading-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.recruiter-job-heading-controls :is(select, .ui-button) {
+  min-block-size: 44px;
+}
+@media (min-width: 901px) {
+  .recruiter-jobs-list table { table-layout: fixed; width: 100%; }
+  .recruiter-jobs-list th { white-space: nowrap; }
+  .recruiter-jobs-list th:nth-child(2) { width: 8rem; }
+  .recruiter-jobs-list th:nth-child(3) { width: 4rem; }
+  .recruiter-jobs-list th:last-child { width: 45%; }
+  .recruiter-jobs-list td:first-child :is(strong, small, em) { display: block; max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  .recruiter-jobs-list .status-pill { white-space: nowrap; }
+  .recruiter-jobs-list td.recruiter-jobs-empty { text-align: center; }
+  .recruiter-job-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .recruiter-job-actions .ui-button { white-space: nowrap; min-height: 40px; padding: 6px 9px; font-size: var(--type-caption); }
+}
+.recruiter-suggestions { margin-top: var(--space-5); padding: var(--space-4); background: var(--color-surface-muted); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.recruiter-suggestions header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.recruiter-suggestions header :is(h2, h3) { margin: 0; }
+.recruiter-suggestions form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); align-items: end; gap: var(--space-3); margin-block: var(--space-4); }
+.recruiter-suggestions article { margin-top: var(--space-3); padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }
+.recruiter-suggestions dl { display: grid; grid-template-columns: fit-content(40%) 1fr; gap: var(--space-2) var(--space-4); margin-bottom: 0; }
+.recruiter-suggestions dt { font-weight: 600; }
+.recruiter-suggestions dd { margin: 0; }
