@@ -1,0 +1,2 @@
+ALTER TABLE `jobs`
+  ADD COLUMN `requires_cv` BOOLEAN NOT NULL DEFAULT true;

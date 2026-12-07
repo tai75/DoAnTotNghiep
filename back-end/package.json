@@ -9,23 +9,38 @@
     "start": "node src/server.js",
     "prisma:generate": "prisma generate",
     "prisma:format": "prisma format",
-    "db:push": "prisma db push",
-    "db:migrate": "prisma migrate dev",
-    "db:seed": "node prisma/seed.js"
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:status": "prisma migrate status",
+    "storage:reconcile": "node scripts/storage-maintenance.cjs reconcile",
+    "storage:backup": "node scripts/storage-maintenance.cjs backup",
+    "storage:verify": "node scripts/storage-maintenance.cjs verify",
+    "storage:restore": "node scripts/storage-maintenance.cjs restore",
+    "test": "vitest run --configLoader native tests/unit/jobExperience.test.js tests/unit/public-job-eligibility.test.js"
   },
   "dependencies": {
     "@prisma/client": "^6.7.0",
     "bcryptjs": "^3.0.2",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
-    "express": "^5.1.0",
+    "express": "5.3.0",
+    "express-rate-limit": "^8.3.1",
+    "google-auth-library": "11.3.4",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
+    "mammoth": "1.13.0",
     "morgan": "^1.10.0",
-    "zod": "^3.25.0"
+    "multer": "^2.5.0",
+    "node-cron": "^4.6.0",
+    "nodemailer": "10.4.1",
+    "pdf-parse": "^1.1.1",
+    "playwright": "1.64.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "^4.0.16",
     "nodemon": "^3.1.10",
-    "prisma": "^6.7.0"
+    "prisma": "^6.7.0",
+    "supertest": "^7.1.4",
+    "vitest": "^4.0.16"
   }
 }

@@ -1,0 +1,111 @@
+.admin-company-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.admin-company-identity > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-company-logo {
+  display: grid;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-primary);
+  font-weight: 700;
+  object-fit: contain;
+}
+
+.admin-company-name {
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+.admin-company-row-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+@media (min-width: 1280px) {
+  .admin-company-table { table-layout: fixed; }
+  .admin-company-table th:nth-child(1) { width: 30%; }
+  .admin-company-table th:nth-child(2) { width: 16%; }
+  .admin-company-table th:nth-child(3) { width: 15%; }
+  .admin-company-table th:nth-child(4) { width: 15%; }
+  .admin-company-table th:nth-child(5) { width: 24%; }
+  .admin-company-table .ui-badge,
+  .admin-company-row-actions .ui-button { white-space: nowrap; }
+  .admin-company-row-actions .ui-button { padding-inline: var(--space-2); }
+}
+
+.admin-company-detail .ui-modal-heading h2,
+.admin-company-detail dd,
+.admin-company-description,
+.admin-company-action-target {
+  overflow-wrap: anywhere;
+}
+
+.admin-company-detail .ui-modal-heading .ui-icon-button {
+  flex-shrink: 0;
+}
+
+.admin-company-detail .admin-company-identity > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.admin-company-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: var(--space-4) 0;
+  padding: var(--space-4) 0;
+  border-block: 1px solid var(--color-border);
+}
+
+.admin-company-facts dt {
+  color: var(--color-muted);
+  font-size: var(--type-caption);
+}
+
+.admin-company-facts dd {
+  margin: var(--space-1) 0 0;
+}
+
+.admin-company-description h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--type-form-label);
+}
+
+.admin-company-description p {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.admin-company-detail .admin-modal-actions {
+  margin-top: var(--space-5);
+}
+
+.admin-company-consequences {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.admin-company-confirmation .admin-company-action-target {
+  color: var(--color-ink);
+}
+
+.admin-company-confirmation .admin-alert {
+  color: var(--color-danger);
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,37 @@
+{
+  "fontTools": "4.57.0",
+  "fonts": {
+    "lexend": {
+      "sourceSha256": "3add53e641fbc81da64da4bb254285e2831b52b029527bc0714e2b9610832ee6",
+      "sourceVersion": "Version 1.007",
+      "staticWeights": {
+        "400": {
+          "file": "lexend-400.ttf",
+          "sha256": "6288355253dc3b324423d5661e48b79ef2519fe125e6adf7c455c17b7c5786c7",
+          "postscript": "Lexend-Regular"
+        },
+        "700": {
+          "file": "lexend-700.ttf",
+          "sha256": "f56947887f12963616cdc232523c90f886620bbb896a0651dd02e4a6edd3e7b8",
+          "postscript": "Lexend-Bold"
+        }
+      }
+    },
+    "noto-serif": {
+      "sourceSha256": "4d8e6761424656867019081a1a01336f3cb086982682698714054fc33f782713",
+      "sourceVersion": "Version 2.015",
+      "staticWeights": {
+        "400": {
+          "file": "noto-serif-400.ttf",
+          "sha256": "0e568a9b1031f76b4541b34534aecaf4c17a511eaa6650873a68be542d2f4b73",
+          "postscript": "NotoSerif-Regular"
+        },
+        "700": {
+          "file": "noto-serif-700.ttf",
+          "sha256": "c5defddc4ad01771bdf9ed7fd1c5e6e92e2d1ecf389f0fbcb8e62a73a5d6eca9",
+          "postscript": "NotoSerif-Bold"
+        }
+      }
+    }
+  }
+}
