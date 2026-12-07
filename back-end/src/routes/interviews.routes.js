@@ -17,6 +17,7 @@ const {
 } = require('../services/interview.service');
 const { applicationHistoryInclude, assertApplicationStatusVersion } = require('../services/applicationState.service');
 const dto = require('../utils/candidateDto');
+const demo = require('../services/demoApplicationLocal.service');
 
 const router = require('express').Router();
 const statuses = ['PENDING_RESPONSE', 'CONFIRMED', 'RESCHEDULE_REQUESTED', 'DECLINED', 'CANCELLED', 'COMPLETED'];
@@ -65,19 +66,34 @@ function recruiterInterviewResponse(interview) {
   const { resumePathSnapshot, candidate, ...application } = interview.application;
   if (candidate) {
     const { resumeUrl, ...profile } = candidate;
-    application.candidate = profile;
+    application.candidate = demo.isDemoJob(application.job)
+      ? { id: profile.id, user: { fullName: profile.user.fullName } }
+      : profile;
   }
-  return { ...interview, application };
+  return { ...interview, application, ...(demo.isDemoJob(application.job) && { isDemoInterview: true }) };
 }
 
 const candidateDetailSelect = {
   ...dto.interview,
-  application: { select: { ...dto.interview.application.select, candidateId: true } }
+  applicationId: true,
+  application: { select: { candidateId: true, job: { select: {
+    ...dto.interview.application.select.job.select, id: true, companyId: true, moderationNote: true
+  } } } }
 };
+
+function candidateInterviewResponse(interview) {
+  return { ...dto.serialize(interview, dto.interview),
+    ...(demo.isDemoJob(interview.application.job) && { isDemoInterview: true }) };
+}
 const candidateActionSelect = {
   id: true, status: true, round: true, applicationId: true, recruiterUserId: true,
   application: { select: { candidateId: true, candidate: { select: { user: { select: { fullName: true } } } } } }
 };
+
+async function requireInterviewRecruiter(req, res, next) {
+  if (await demo.approvedCompany(prisma, req.recruiter?.companyId, req.user.id)) return next();
+  return requireVerifiedRecruiterCompany(req, res, next);
+}
 
 async function recruiterIdentity(userId) {
   const recruiter = await prisma.recruiter.findUnique({ where: { userId } });
@@ -85,7 +101,7 @@ async function recruiterIdentity(userId) {
   return recruiter;
 }
 
-async function transactionalRecruiterIdentity(transaction, userId) {
+async function transactionalRecruiterIdentity(transaction, userId, scopedDemo = false) {
   const recruiter = await transaction.recruiter.findUnique({
     where: { userId },
     select: {
@@ -94,6 +110,7 @@ async function transactionalRecruiterIdentity(transaction, userId) {
       company: { select: { status: true, verificationStatus: true, verificationVersion: true } }
     }
   });
+  if (scopedDemo && recruiter && await demo.approvedCompany(transaction, recruiter.companyId, userId)) return recruiter;
   const access = recruiterCompanyAccess(recruiter?.company, true);
   if (access.reason === 'SUSPENDED') throw new ApiError(403, 'Doanh nghiệp đang bị đình chỉ hoạt động');
   if (!access.allowed) {
@@ -109,6 +126,7 @@ async function recruiterInterview(userId, id) {
   const recruiter = await recruiterIdentity(userId);
   const interview = await prisma.interview.findUnique({ where: { id }, include });
   if (!interview || interview.application.job.companyId !== recruiter.companyId) throw new ApiError(404, 'Không tìm thấy lịch phỏng vấn.');
+  await demo.applicationAccess(prisma, interview.applicationId, userId, 'RECRUITER');
   return interview;
 }
 
@@ -118,6 +136,7 @@ async function candidateInterview(userId, id, select) {
     where: { id, application: { candidateId: candidate.id } }, select
   });
   if (!interview || interview.application.candidateId !== candidate.id) throw new ApiError(404, 'Không tìm thấy lịch phỏng vấn.');
+  await demo.applicationAccess(prisma, interview.applicationId, userId, 'CANDIDATE');
   return interview;
 }
 
@@ -137,8 +156,6 @@ async function lockInterviewScope(tx, req, applicationId, write) {
   const [membership] = await tx.$queryRaw`
     SELECT id FROM recruiters WHERE user_id = ${userId} AND company_id = ${companyId} FOR SHARE NOWAIT`;
   if (!company || !membership) throw new ApiError(404, 'Không tìm thấy hồ sơ ứng tuyển.');
-  const recruiter = await transactionalRecruiterIdentity(tx, userId);
-  if (recruiter.companyId !== companyId) throw new ApiError(404, 'Không tìm thấy hồ sơ ứng tuyển.');
 
   const appHint = await tx.application.findUnique({ where: { id: applicationId },
     select: { jobId: true, job: { select: { companyId: true } } } });
@@ -156,7 +173,10 @@ async function lockInterviewScope(tx, req, applicationId, write) {
   if (!application || application.jobId !== appHint.jobId || application.job.companyId !== companyId) {
     throw new ApiError(404, 'Không tìm thấy hồ sơ ứng tuyển.');
   }
-  return application;
+  const access = await demo.applicationAccess(tx, application.id, userId, 'RECRUITER');
+  const recruiter = await transactionalRecruiterIdentity(tx, userId, access.demo);
+  if (recruiter.companyId !== companyId) throw demo.unavailable();
+  return { application, access };
 }
 
 async function rejectReplay(tx, req, applicationId, recoveryOnly) {
@@ -172,21 +192,22 @@ async function rejectReplay(tx, req, applicationId, recoveryOnly) {
   throw new ApiError(409, 'Khóa yêu cầu đã được sử dụng.', { code: 'INTERVIEW_CREATE_KEY_CONFLICT' });
 }
 
-router.post('/recruiter', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(createSchema), asyncHandler(async (req, res) => {
+router.post('/recruiter', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireInterviewRecruiter, validate(createSchema), asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   let duplicate;
   const attempt = recoveryOnly => prisma.$transaction(async tx => {
-    const application = await lockInterviewScope(tx, req, req.body.applicationId, !recoveryOnly);
+    const { application, access } = await lockInterviewScope(tx, req, req.body.applicationId, !recoveryOnly);
+    const schedule = access.demo ? demo.demoSchedule(req.body) : req.body;
     await rejectReplay(tx, req, application.id, recoveryOnly);
     assertApplicationStatusVersion(application, req.body.expectedApplicationStatusVersion);
-    assertModeDetails(req.body);
-    const { start, end } = parseSchedule(req.body);
+    assertModeDetails(schedule);
+    const { start, end } = parseSchedule(schedule);
     // Notification has a User FK. Avoid waiting in reverse order against owner-first flows.
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${application.candidate.userId} FOR SHARE NOWAIT`;
     const activeInterviewCount = application.status === 'INTERVIEWING' ? undefined : await countActiveInterviews(tx, application.id);
     await moveApplicationToInterviewing(tx, application, {
       actorUserId: req.user.id,
-      reason: req.body.transitionReason,
+      reason: schedule.transitionReason,
       activeInterviewCount
     });
     const latest = await tx.interview.findFirst({ where: { applicationId: application.id }, orderBy: { round: 'desc' }, select: { round: true } });
@@ -194,17 +215,17 @@ router.post('/recruiter', authenticate, authorize('RECRUITER'), requireActiveRec
     try {
       created = await tx.interview.create({ data: {
         applicationId: application.id, recruiterUserId: req.user.id, round: (latest?.round || 0) + 1,
-        scheduledStart: start, scheduledEnd: end, timezone: req.body.timezone, mode: req.body.mode,
-        location: req.body.mode === 'ONSITE' ? req.body.location : null,
-        meetingUrl: req.body.mode === 'ONLINE' ? req.body.meetingUrl : null,
-        candidateInstructions: req.body.candidateInstructions, recruiterNote: req.body.recruiterNote,
+        scheduledStart: start, scheduledEnd: end, timezone: schedule.timezone, mode: schedule.mode,
+        location: schedule.mode === 'ONSITE' ? schedule.location : null,
+        meetingUrl: schedule.mode === 'ONLINE' ? schedule.meetingUrl : null,
+        candidateInstructions: schedule.candidateInstructions, recruiterNote: schedule.recruiterNote,
         requestKey: req.body.requestKey
       } });
     } catch (error) {
       if (error?.code === 'P2002') duplicate = error;
       throw error;
     }
-    await notify(tx, { userId: application.candidate.userId, type: 'INTERVIEW_SCHEDULED', title: 'Bạn có lịch phỏng vấn mới', content: `Vòng ${created.round} cho vị trí ${application.job.title} đang chờ bạn phản hồi.`, role: 'CANDIDATE', interviewId: created.id });
+    await notify(tx, { userId: application.candidate.userId, type: 'INTERVIEW_SCHEDULED', title: access.demo ? demo.demoTitle('Bạn có lịch phỏng vấn mới') : 'Bạn có lịch phỏng vấn mới', content: `Vòng ${created.round} cho vị trí ${application.job.title} đang chờ bạn phản hồi.`, role: 'CANDIDATE', interviewId: created.id });
     return tx.interview.findUnique({ where: { id: created.id }, include });
   }, readCommitted);
 
@@ -226,16 +247,15 @@ router.post('/recruiter', authenticate, authorize('RECRUITER'), requireActiveRec
   }
 }));
 
-router.get('/recruiter', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(listSchema), asyncHandler(async (req, res) => {
-  const recruiter = await recruiterIdentity(req.user.id);
+router.get('/recruiter', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireInterviewRecruiter, validate(listSchema), asyncHandler(async (req, res) => {
   const { status, from, to, page, limit, sort } = req.query;
-  const where = { application: { job: { companyId: recruiter.companyId } }, ...(status ? { status } : {}), ...((from || to) ? { scheduledStart: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) } } : {}) };
+  const where = { application: await demo.recruiterApplicationWhere(prisma, req.recruiter, req.user.id), ...(status ? { status } : {}), ...((from || to) ? { scheduledStart: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) } } : {}) };
   const [items, total] = await prisma.$transaction([prisma.interview.findMany({ where, include, orderBy: { scheduledStart: sort }, skip: (page - 1) * limit, take: limit }), prisma.interview.count({ where })]);
   res.json({ success: true, data: { items: items.map(recruiterInterviewResponse),
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
 }));
 
-router.get('/recruiter/:id', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(emptyQuery), asyncHandler(async (req, res) => {
+router.get('/recruiter/:id', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireInterviewRecruiter, validate(emptyQuery), asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const data = await prisma.$transaction(async tx => {
     const where = { id: req.params.id };
@@ -252,41 +272,46 @@ router.get('/recruiter/:id', authenticate, authorize('RECRUITER'), requireActive
   res.json({ success: true, data: recruiterInterviewResponse(data) });
 }));
 
-router.patch('/recruiter/:id', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(updateSchema), asyncHandler(async (req, res) => {
-  assertModeDetails(req.body); const { start, end } = parseSchedule(req.body);
+router.patch('/recruiter/:id', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireInterviewRecruiter, validate(updateSchema), asyncHandler(async (req, res) => {
   const interview = await recruiterInterview(req.user.id, req.params.id);
   const updated = await prisma.$transaction(async (transaction) => {
     const currentApplication = await lockApplicationForInterviewMutation(transaction, interview.applicationId);
-    const currentRecruiter = await transactionalRecruiterIdentity(transaction, req.user.id);
+    const access = await demo.applicationAccess(transaction, interview.applicationId, req.user.id, 'RECRUITER');
+    const currentRecruiter = await transactionalRecruiterIdentity(transaction, req.user.id, access.demo);
     if (currentApplication.job.companyId !== currentRecruiter.companyId) throw new ApiError(404, 'Không tìm thấy lịch phỏng vấn.');
-    const result = await claimInterview(transaction, interview, { expectedVersion: req.body.expectedVersion, update: { scheduledStart: start, scheduledEnd: end, timezone: req.body.timezone, mode: req.body.mode, location: req.body.mode === 'ONSITE' ? req.body.location : null, meetingUrl: req.body.mode === 'ONLINE' ? req.body.meetingUrl : null, candidateInstructions: req.body.candidateInstructions, recruiterNote: req.body.recruiterNote, candidateResponseNote: null, proposedStart: null, proposedEnd: null, status: 'PENDING_RESPONSE' } }, ['PENDING_RESPONSE', 'CONFIRMED', 'RESCHEDULE_REQUESTED']);
-    await notify(transaction, { userId: interview.application.candidate.userId, type: 'INTERVIEW_RESCHEDULED', title: 'Lịch phỏng vấn đã được cập nhật', content: `Lịch vòng ${interview.round} cho vị trí ${interview.application.job.title} đã thay đổi và đang chờ phản hồi.`, role: 'CANDIDATE', interviewId: interview.id });
+    const schedule = access.demo ? demo.demoSchedule(req.body) : req.body;
+    assertModeDetails(schedule);
+    const { start, end } = parseSchedule(schedule);
+    const result = await claimInterview(transaction, interview, { expectedVersion: req.body.expectedVersion, update: { scheduledStart: start, scheduledEnd: end, timezone: schedule.timezone, mode: schedule.mode, location: schedule.mode === 'ONSITE' ? schedule.location : null, meetingUrl: schedule.mode === 'ONLINE' ? schedule.meetingUrl : null, candidateInstructions: schedule.candidateInstructions, recruiterNote: schedule.recruiterNote, candidateResponseNote: null, proposedStart: null, proposedEnd: null, status: 'PENDING_RESPONSE' } }, ['PENDING_RESPONSE', 'CONFIRMED', 'RESCHEDULE_REQUESTED']);
+    await notify(transaction, { userId: interview.application.candidate.userId, type: 'INTERVIEW_RESCHEDULED', title: access.demo ? demo.demoTitle('Lịch phỏng vấn đã được cập nhật') : 'Lịch phỏng vấn đã được cập nhật', content: `Lịch vòng ${interview.round} cho vị trí ${interview.application.job.title} đã thay đổi và đang chờ phản hồi.`, role: 'CANDIDATE', interviewId: interview.id });
     return transaction.interview.findUnique({ where: { id: result.id }, include });
   });
   res.json({ success: true, data: recruiterInterviewResponse(updated) });
 }));
 
-router.post('/recruiter/:id/cancel', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(actionSchema), asyncHandler(async (req, res) => {
+router.post('/recruiter/:id/cancel', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireInterviewRecruiter, validate(actionSchema), asyncHandler(async (req, res) => {
   const interview = await recruiterInterview(req.user.id, req.params.id);
   const updated = await prisma.$transaction(async (transaction) => {
     const currentApplication = await lockApplicationForInterviewMutation(transaction, interview.applicationId, { allowResolutionOutsideInterviewing: true });
-    const currentRecruiter = await transactionalRecruiterIdentity(transaction, req.user.id);
+    const access = await demo.applicationAccess(transaction, interview.applicationId, req.user.id, 'RECRUITER');
+    const currentRecruiter = await transactionalRecruiterIdentity(transaction, req.user.id, access.demo);
     if (currentApplication.job.companyId !== currentRecruiter.companyId) throw new ApiError(404, 'Không tìm thấy lịch phỏng vấn.');
-    const result = await claimInterview(transaction, interview, { expectedVersion: req.body.expectedVersion, update: { status: 'CANCELLED', recruiterNote: req.body.note || interview.recruiterNote } }, ['PENDING_RESPONSE', 'CONFIRMED', 'RESCHEDULE_REQUESTED']);
-    await notify(transaction, { userId: interview.application.candidate.userId, type: 'INTERVIEW_CANCELLED', title: 'Lịch phỏng vấn đã hủy', content: req.body.note || `Lịch vòng ${interview.round} cho vị trí ${interview.application.job.title} đã được hủy.`, role: 'CANDIDATE', interviewId: interview.id });
+    const result = await claimInterview(transaction, interview, { expectedVersion: req.body.expectedVersion, update: { status: 'CANCELLED', recruiterNote: access.demo ? null : req.body.note || interview.recruiterNote } }, ['PENDING_RESPONSE', 'CONFIRMED', 'RESCHEDULE_REQUESTED']);
+    await notify(transaction, { userId: interview.application.candidate.userId, type: 'INTERVIEW_CANCELLED', title: access.demo ? demo.demoTitle('Lịch phỏng vấn đã hủy') : 'Lịch phỏng vấn đã hủy', content: (!access.demo && req.body.note) || `Lịch vòng ${interview.round} cho vị trí ${interview.application.job.title} đã được hủy.`, role: 'CANDIDATE', interviewId: interview.id });
     return transaction.interview.findUnique({ where: { id: result.id }, include });
   });
   res.json({ success: true, data: recruiterInterviewResponse(updated) });
 }));
 
-router.post('/recruiter/:id/complete', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(actionSchema), asyncHandler(async (req, res) => {
+router.post('/recruiter/:id/complete', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireInterviewRecruiter, validate(actionSchema), asyncHandler(async (req, res) => {
   const interview = await recruiterInterview(req.user.id, req.params.id);
   if (interview.scheduledEnd > new Date()) throw new ApiError(409, 'Chỉ có thể hoàn thành sau khi lịch phỏng vấn kết thúc.');
   const updated = await prisma.$transaction(async (transaction) => {
     const currentApplication = await lockApplicationForInterviewMutation(transaction, interview.applicationId, { allowResolutionOutsideInterviewing: true });
-    const currentRecruiter = await transactionalRecruiterIdentity(transaction, req.user.id);
+    const access = await demo.applicationAccess(transaction, interview.applicationId, req.user.id, 'RECRUITER');
+    const currentRecruiter = await transactionalRecruiterIdentity(transaction, req.user.id, access.demo);
     if (currentApplication.job.companyId !== currentRecruiter.companyId) throw new ApiError(404, 'Không tìm thấy lịch phỏng vấn.');
-    const result = await claimInterview(transaction, interview, { expectedVersion: req.body.expectedVersion, update: { status: 'COMPLETED', recruiterNote: req.body.note || interview.recruiterNote } }, ['CONFIRMED']);
+    const result = await claimInterview(transaction, interview, { expectedVersion: req.body.expectedVersion, update: { status: 'COMPLETED', recruiterNote: access.demo ? null : req.body.note || interview.recruiterNote } }, ['CONFIRMED']);
     return transaction.interview.findUnique({ where: { id: result.id }, include });
   });
   res.json({ success: true, data: recruiterInterviewResponse(updated) });
@@ -296,14 +321,14 @@ router.get('/candidate', authenticate, authorize('CANDIDATE'), validate(listSche
   const candidate = await prisma.candidate.findUnique({ where: { userId: req.user.id }, select: { id: true } });
   if (!candidate) throw new ApiError(404, 'Không tìm thấy hồ sơ người tìm việc.');
   const { status, from, to, page, limit, sort } = req.query;
-  const where = { application: { candidateId: candidate.id }, ...(status ? { status } : {}), ...((from || to) ? { scheduledStart: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) } } : {}) };
-  const [raw, total] = await prisma.$transaction([prisma.interview.findMany({ where, select: dto.interview, orderBy: { scheduledStart: sort }, skip: (page - 1) * limit, take: limit }), prisma.interview.count({ where })]);
-  res.json({ success: true, data: { items: dto.serialize(raw, dto.interview), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
+  const where = { application: { candidateId: candidate.id, ...await demo.candidateApplicationWhere(prisma, req.user.id) }, ...(status ? { status } : {}), ...((from || to) ? { scheduledStart: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lte: new Date(to) } : {}) } } : {}) };
+  const [raw, total] = await prisma.$transaction([prisma.interview.findMany({ where, select: candidateDetailSelect, orderBy: { scheduledStart: sort }, skip: (page - 1) * limit, take: limit }), prisma.interview.count({ where })]);
+  res.json({ success: true, data: { items: raw.map(candidateInterviewResponse), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
 }));
 
 router.get('/candidate/:id', authenticate, authorize('CANDIDATE'), validate(emptyQuery), asyncHandler(async (req, res) => {
   const interview = await candidateInterview(req.user.id, req.params.id, candidateDetailSelect);
-  res.json({ success: true, data: dto.serialize(interview, dto.interview) });
+  res.json({ success: true, data: candidateInterviewResponse(interview) });
 }));
 
 async function candidateAction(req, res, targetStatus, allowedStatuses, notification) {
@@ -314,11 +339,13 @@ async function candidateAction(req, res, targetStatus, allowedStatuses, notifica
     });
     const candidate = await transaction.candidate.findUnique({ where: { userId: req.user.id }, select: { id: true } });
     if (!candidate || currentApplication.candidateId !== candidate.id) throw new ApiError(404, 'Không tìm thấy lịch phỏng vấn.');
-    const result = await claimInterview(transaction, interview, { expectedVersion: req.body.expectedVersion, update: { status: targetStatus, candidateResponseNote: req.body.note || null } }, allowedStatuses);
-    await notify(transaction, { userId: interview.recruiterUserId, type: notification.type, title: notification.title, content: `${interview.application.candidate.user.fullName}: ${notification.content}`, role: 'RECRUITER', interviewId: interview.id });
-    return transaction.interview.findUnique({ where: { id: result.id }, select: dto.interview });
+    const access = await demo.applicationAccess(transaction, interview.applicationId, req.user.id, 'CANDIDATE');
+    if (access.demo && interview.recruiterUserId !== access.recruiterUserId) throw demo.unavailable();
+    const result = await claimInterview(transaction, interview, { expectedVersion: req.body.expectedVersion, update: { status: targetStatus, candidateResponseNote: access.demo ? null : req.body.note || null } }, allowedStatuses);
+    await notify(transaction, { userId: interview.recruiterUserId, type: notification.type, title: access.demo ? demo.demoTitle(notification.title) : notification.title, content: `${access.demo ? 'Người tìm việc trình diễn' : interview.application.candidate.user.fullName}: ${notification.content}`, role: 'RECRUITER', interviewId: interview.id });
+    return transaction.interview.findUnique({ where: { id: result.id }, select: candidateDetailSelect });
   });
-  res.json({ success: true, data: dto.serialize(updated, dto.interview) });
+  res.json({ success: true, data: candidateInterviewResponse(updated) });
 }
 
 router.post('/candidate/:id/confirm', authenticate, authorize('CANDIDATE'), validate(actionSchema), asyncHandler((req, res) => candidateAction(req, res, 'CONFIRMED', ['PENDING_RESPONSE'], { type: 'INTERVIEW_CONFIRMED', title: 'Người được mời xác nhận phỏng vấn', content: 'đã xác nhận tham gia phỏng vấn.' })));
@@ -331,11 +358,13 @@ router.post('/candidate/:id/reschedule', authenticate, authorize('CANDIDATE'), v
     const currentApplication = await lockApplicationForInterviewMutation(transaction, interview.applicationId);
     const candidate = await transaction.candidate.findUnique({ where: { userId: req.user.id }, select: { id: true } });
     if (!candidate || currentApplication.candidateId !== candidate.id) throw new ApiError(404, 'Không tìm thấy lịch phỏng vấn.');
-    const result = await claimInterview(transaction, interview, { expectedVersion: req.body.expectedVersion, update: { status: 'RESCHEDULE_REQUESTED', proposedStart: start, proposedEnd: end, candidateResponseNote: req.body.note || null } }, ['PENDING_RESPONSE', 'CONFIRMED']);
-    await notify(transaction, { userId: interview.recruiterUserId, type: 'INTERVIEW_RESCHEDULE_REQUESTED', title: 'Người được mời đề xuất đổi lịch', content: `${interview.application.candidate.user.fullName} đã đề xuất thời gian khác cho vòng ${interview.round}.`, role: 'RECRUITER', interviewId: interview.id });
-    return transaction.interview.findUnique({ where: { id: result.id }, select: dto.interview });
+    const access = await demo.applicationAccess(transaction, interview.applicationId, req.user.id, 'CANDIDATE');
+    if (access.demo && interview.recruiterUserId !== access.recruiterUserId) throw demo.unavailable();
+    const result = await claimInterview(transaction, interview, { expectedVersion: req.body.expectedVersion, update: { status: 'RESCHEDULE_REQUESTED', proposedStart: start, proposedEnd: end, candidateResponseNote: access.demo ? null : req.body.note || null } }, ['PENDING_RESPONSE', 'CONFIRMED']);
+    await notify(transaction, { userId: interview.recruiterUserId, type: 'INTERVIEW_RESCHEDULE_REQUESTED', title: access.demo ? demo.demoTitle('Người được mời đề xuất đổi lịch') : 'Người được mời đề xuất đổi lịch', content: `${access.demo ? 'Người tìm việc trình diễn' : interview.application.candidate.user.fullName} đã đề xuất thời gian khác cho vòng ${interview.round}.`, role: 'RECRUITER', interviewId: interview.id });
+    return transaction.interview.findUnique({ where: { id: result.id }, select: candidateDetailSelect });
   });
-  res.json({ success: true, data: dto.serialize(updated, dto.interview) });
+  res.json({ success: true, data: candidateInterviewResponse(updated) });
 }));
 
 module.exports = router;

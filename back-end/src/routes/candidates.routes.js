@@ -5,6 +5,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const multer = require('multer');
 const { Prisma } = require('@prisma/client');
 const prisma = require('../config/prisma');
+const { ordinaryJobWhere } = require('../services/demoApplicationLocal.service');
 const ApiError = require('../utils/apiError');
 const asyncHandler = require('../utils/asyncHandler');
 const validate = require('../middleware/validate');
@@ -378,7 +379,7 @@ router.get('/resumes/:id/download', authenticate, authorize('CANDIDATE', 'RECRUI
   if (req.user.role === 'RECRUITER') {
     const applications = await prisma.application.findMany({
       where: { resumeId: resume.id, candidateId: resume.candidateId, resumePathSnapshot: resume.path,
-        job: { companyId: req.recruiter.companyId } },
+        job: { companyId: req.recruiter.companyId, ...ordinaryJobWhere() } },
       select: resumeLineageSelect
     });
     if (!applications.some(application => matchingResumeLineage(application, resume))) {

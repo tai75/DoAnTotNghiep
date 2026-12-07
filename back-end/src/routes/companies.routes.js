@@ -10,7 +10,8 @@ const storage = require('../storage/localStorage');
 const { validLogo } = require('../storage/fileValidation');
 const { jobCategoryInclude, withJobCategory } = require('../services/jobWrite.service');
 const { publicJobEligibility } = require('../services/publicJobEligibility.service');
-const { demoModerationNote, publicDemoJob } = require('../services/batchDemoPublication.service');
+const demo = require('../services/demoApplicationLocal.service');
+const { demoModerationNote, publicDemoJob, legacyTestCompanyExclusion } = require('../services/batchDemoPublication.service');
 const { parseLicense, requestSummary, requestDetails, sendLicense } = require('../services/companyVerificationDocument.service');
 const {
   verificationKinds, verificationRequestBody, taxCodeSchema, requestIdentity, describeVerificationRequest,
@@ -85,7 +86,8 @@ router.get('/me', authenticate, authorize('RECRUITER'), requireActiveRecruiterCo
   });
   if (!recruiter) return res.status(403).json({ success: false, message: 'Tài khoản chưa được liên kết với nhà tuyển dụng' });
   const legalVerification = await legalVerificationState(prisma, recruiter.company);
-  res.set('Cache-Control', 'private, no-store').json({ success: true, data: { ...recruiter.company, legalVerification } });
+  const demoRecruitment = Boolean(await demo.approvedCompany(prisma, recruiter.company.id, req.user.id));
+  res.set('Cache-Control', 'private, no-store').json({ success: true, data: { ...recruiter.company, legalVerification, demoRecruitment } });
 }));
 
 router.get('/me/verification-requests', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, asyncHandler(async (req, res) => {
@@ -200,9 +202,13 @@ router.post('/me/verification-requests', authenticate, authorize('RECRUITER'), r
 router.get('/', validate(listSchema), asyncHandler(async (req, res) => {
   const { search, industry, page, limit } = req.query;
   const activeJobs = publicJobEligibility(new Date(), { includeDemo: true });
-  const where = {
+  const eligibleCompanies = {
     status: 'ACTIVE',
-    jobs: { some: activeJobs },
+    ...legacyTestCompanyExclusion(),
+    jobs: { some: activeJobs }
+  };
+  const where = {
+    ...eligibleCompanies,
     ...(search ? { OR: [{ name: { contains: search } }, { industry: { contains: search } }, { address: { contains: search } }] } : {}),
     ...(industry ? { industry: { equals: industry } } : {})
   };
@@ -222,7 +228,7 @@ router.get('/', validate(listSchema), asyncHandler(async (req, res) => {
     }),
     prisma.company.count({ where }),
     prisma.company.findMany({
-      where: { status: 'ACTIVE', jobs: { some: activeJobs }, industry: { not: null } },
+      where: { ...eligibleCompanies, industry: { not: null } },
       distinct: ['industry'],
       select: { industry: true },
       orderBy: { industry: 'asc' }

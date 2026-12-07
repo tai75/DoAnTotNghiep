@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const rateLimit = require('express-rate-limit');
 const prisma = require('../config/prisma');
+const { ordinaryJobWhere } = require('../services/demoApplicationLocal.service');
 const ApiError = require('../utils/apiError');
 const asyncHandler = require('../utils/asyncHandler');
 const validate = require('../middleware/validate');
@@ -133,7 +134,7 @@ router.get('/', authenticate, authorize('CANDIDATE', 'RECRUITER'), requireActive
 
 router.post('/applications/:id', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(idSchema), asyncHandler(async (req, res) => {
   const recruiter = await prisma.recruiter.findUnique({ where: { userId: req.user.id } });
-  const application = await prisma.application.findUnique({ where: { id: req.params.id }, include: { job: true } });
+  const application = await prisma.application.findUnique({ where: { id: req.params.id, job: ordinaryJobWhere() }, include: { job: true } });
   if (!recruiter || !application || recruiter.companyId !== application.job.companyId) throw new ApiError(403, 'Bạn không có quyền mở cuộc trò chuyện này');
   const conversation = await prisma.conversation.upsert({
     where: { applicationId: application.id },

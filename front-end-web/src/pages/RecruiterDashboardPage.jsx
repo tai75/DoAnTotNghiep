@@ -314,7 +314,7 @@ function ApplicationDrawer({ application, note, onNoteChange, onClose, onNoteAdd
         {application.resume?.availability === 'UNAVAILABLE' && <p className="application-private-note">CV không còn khả dụng</p>}
         <div className="application-contact-actions">
           {application.resume && application.resume.availability !== 'UNAVAILABLE' && <Button variant="outline" disabled={locked} onClick={() => run(onDownload)}>Tải CV</Button>}
-          <Button variant="secondary" disabled={locked} onClick={() => run(onMessage)}>Nhắn tin</Button>
+          {!application.isDemoApplication && <Button variant="secondary" disabled={locked} onClick={() => run(onMessage)}>Nhắn tin</Button>}
         </div>
       </section>
       <section><ApplicationIntroduction coverLetter={application.coverLetter} /></section>
@@ -1666,7 +1666,7 @@ export default function RecruiterDashboardPage() {
     {suggestions && <SuggestedCandidates key={suggestions.job.id} result={suggestions}
       onClose={clearSuggestions} onFilterChange={invalidateSuggestionFilters} onSearch={showSuggestions} />}{pipelineJob && companyVerified && <div className="pipeline-panel"><div className="section-heading"><h2>Quy trình tuyển dụng · {pipelineJob.title}</h2><Button variant="outline" onClick={() => setPipelineJob(null)}>Đóng</Button></div><JobPipeline key={pipelineJob.id} job={pipelineJob} error={error} onError={showActionError} onActionStart={clearActionFeedback} /></div>}</section> : section === 'applications' ? <section className="recruiter-card">
       <div className="section-heading">
-        <h2>Hồ sơ ứng tuyển</h2>
+        <h2>Hồ sơ ứng tuyển{confirmedCompany?.demoRecruitment && <small> · Trình diễn</small>}</h2>
         <Input as="select" label="Lọc hồ sơ theo trạng thái" value={applicationStatus} onChange={event => setApplicationQuery('status', event.target.value)}>
           <option value="">Tất cả trạng thái</option>
           {Object.entries(applicationStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -1708,7 +1708,7 @@ export default function RecruiterDashboardPage() {
       {!selectedApplication.resume && <p className="application-private-note">Hồ sơ này chưa đính kèm CV.</p>}
       {selectedApplication.resume?.availability === 'UNAVAILABLE' && <p className="application-private-note">CV không còn khả dụng</p>}
       <div className="application-contact-actions">{selectedApplication.resume && selectedApplication.resume.availability !== 'UNAVAILABLE' && <Button variant="outline" onClick={() => recruiterApi.downloadApplicationResume(selectedApplication.id, selectedApplication.resume.fileName).catch((err) => showActionError(err.message))}>Tải CV</Button>}
-        <Button variant="secondary" onClick={async () => { try { const conversation = await recruiterApi.createConversation(selectedApplication.id); navigate(`/messages?conversation=${conversation.id}`) } catch (actionError) { setError(actionError.message) } }}>Nhắn tin</Button>
+        {!selectedApplication.isDemoApplication && <Button variant="secondary" onClick={async () => { try { const conversation = await recruiterApi.createConversation(selectedApplication.id); navigate(`/messages?conversation=${conversation.id}`) } catch (actionError) { setError(actionError.message) } }}>Nhắn tin</Button>}
       </div>
       <ApplicationStatusEditor key={`${selectedApplication.id}:${savedVersions[selectedApplication.id] || 0}`} application={selectedApplication} submitting={applicationTransitions.dialogProps.submitting} onRequest={applicationTransitions.requestTransition} />
       </>}

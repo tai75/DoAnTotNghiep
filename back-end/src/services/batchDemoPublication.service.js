@@ -1,6 +1,8 @@
 const demoModerationNote = '[JOBCONNECT_DEV_BATCH01]';
 const devUuidHash = 'fe50c99db107b7162353edf5c9dd6b2e84748b110368a50cab60dcbfe7ba0eaa';
 const batchJobIds = Object.freeze(Array.from({ length: 30 }, (_, index) => 28 + index));
+// The original seed companies are identified by ID on the pinned DEV database only.
+const legacyTestCompanyIds = Object.freeze([1, 2]);
 let pinnedDev = false;
 
 async function initializeBatchDemoPublication(database, config) {
@@ -9,6 +11,8 @@ async function initializeBatchDemoPublication(database, config) {
   const [row] = await database.$queryRaw`SELECT DATABASE() AS db, @@port AS port, SHA2(@@server_uuid, 256) AS uuidHash`;
   pinnedDev = row?.db === 'job_connect' && Number(row.port) === 33316 && row.uuidHash === devUuidHash;
 }
+
+function isPinnedDemoDev() { return pinnedDev; }
 
 function isBatchDemoJob(companyId, jobId) {
   return batchJobIds.includes(jobId) && companyId === 12 + Math.floor((jobId - 28) / 2);
@@ -35,6 +39,10 @@ async function canPublishBatchDemo(database, company, jobId) {
   return Boolean(approved);
 }
 
+function legacyTestCompanyExclusion() {
+  return pinnedDev ? { id: { notIn: legacyTestCompanyIds } } : {};
+}
+
 function demoJobExclusion(includeDemo) {
   const marked = [{ moderationNote: { not: null } }, { moderationNote: demoModerationNote }];
   if (pinnedDev && includeDemo) {
@@ -47,4 +55,4 @@ function publicDemoJob({ moderationNote, ...job }) {
   return { ...job, ...(pinnedDev && moderationNote === demoModerationNote && isBatchDemoJob(job.companyId, job.id) && { isDevDemo: true }) };
 }
 
-module.exports = { initializeBatchDemoPublication, isBatchDemoJob, canPublishBatchDemo, demoJobExclusion, demoModerationNote, publicDemoJob };
+module.exports = { initializeBatchDemoPublication, isPinnedDemoDev, isBatchDemoJob, canPublishBatchDemo, demoJobExclusion, demoModerationNote, publicDemoJob, legacyTestCompanyExclusion };

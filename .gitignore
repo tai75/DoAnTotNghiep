@@ -90,3 +90,4 @@ back-end/database/job_connect_*.sql
 **/verification-uploads/
 *.pdf
 /back-end/src/config/startup-activation-profile.json
+**/demo-application-local.profile.json

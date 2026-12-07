@@ -16,6 +16,7 @@ import { formatMatchNumber, getMatchPresentation, matchCriteria, matchProfileBas
 import { formatJobExperience, jobExperienceLabels, jobExperienceOptions } from '../utils/jobExperience'
 import { formatJobCategory, unclassifiedCategory, unclassifiedCategoryLabel, useJobCategories } from '../hooks/useJobCategories'
 import '../board.css'
+import '../public.css'
 import './alerts.css'
 const employmentTypes = [['', 'Tất cả hình thức'], ['FULL_TIME', 'Toàn thời gian'], ['PART_TIME', 'Bán thời gian'], ['INTERNSHIP', 'Thực tập'], ['CONTRACT', 'Hợp đồng'], ['REMOTE', 'Từ xa'], ['HYBRID', 'Kết hợp']]
 const postedOptions = [['', 'Mọi thời điểm'], ['1', '24 giờ qua'], ['7', '7 ngày qua'], ['30', '30 ngày qua']]
@@ -29,6 +30,7 @@ const loadingJobDetail = { ...emptyJobDetail, loading: true }
 
 function canonicalJobQuery(query) {
   const params = new URLSearchParams(query)
+  params.delete('includeDemo')
   const keys = [...params.keys()]
   const validators = {
     experience: value => Object.hasOwn(jobExperienceLabels, value),
@@ -270,7 +272,8 @@ function ApplyWizard({ job, resumes: initialResumes, setResumes, onSubmit, onChe
   const introductionId = useId()
   const [step, setStep] = useState(1)
   const [requiresCv, setRequiresCv] = useState(job.requiresCv !== false)
-  const [resumeId, setResumeId] = useState(() => job.requiresCv !== false ? String(initialResumes.find(resume => resume.isDefault && resume.availability !== 'UNAVAILABLE')?.id || '') : '')
+  const [resumeId, setResumeId] = useState(() => job.requiresCv !== false ? String(initialResumes.find(resume =>
+    resume.isDefault && resume.availability !== 'UNAVAILABLE')?.id || '') : '')
   const [freshResumes, setFreshResumes] = useState(null)
   const [resumeReload, setResumeReload] = useState('')
   const [needsNewChoice, setNeedsNewChoice] = useState(false)
@@ -318,12 +321,16 @@ function ApplyWizard({ job, resumes: initialResumes, setResumes, onSubmit, onChe
 
   useEffect(() => {
     let active = true
-    jobsApi.screeningQuestions(job.id)
-      .then((items) => { if (active) { setQuestions(items); setQuestionError('') } })
+    jobsApi.screeningQuestions(job.id, job.isDevDemo === true)
+      .then((items) => {
+        if (!active) return
+        setQuestions(items)
+        setQuestionError('')
+      })
       .catch((requestError) => { if (active) { setQuestions([]); setQuestionError(requestError.message) } })
       .finally(() => { if (active) setLoadingQuestions(false) })
     return () => { active = false }
-  }, [job.id, questionRetryKey])
+  }, [job.id, job.isDevDemo, questionRetryKey])
 
   function retryQuestions() {
     setLoadingQuestions(true)
@@ -362,7 +369,10 @@ function ApplyWizard({ job, resumes: initialResumes, setResumes, onSubmit, onChe
     if (step === 1 && (needsNewChoice || resumeReload === 'pending' || uploading)) {
       return setError('Vui lòng chọn lại CV hoặc xác nhận không đính kèm nếu việc làm cho phép.')
     }
-    if (step === 1 && requiresCv && !resumeId) return setError('Vui lòng chọn CV để ứng tuyển.')
+    if (step === 1 && requiresCv && !resumeId) {
+      resumeSelect.current?.focus()
+      return setError('Vui lòng chọn CV để ứng tuyển.')
+    }
     if (step === 2 && loadingQuestions) return setError('Đang tải câu hỏi sàng lọc. Vui lòng chờ trong giây lát.')
     if (step === 2 && questionError) return setError('Chưa tải được câu hỏi sàng lọc. Vui lòng thử tải lại trước khi tiếp tục.')
     if (step === 3 && questions.some((question) => question.isRequired && !String(answers[question.id] || '').trim())) return setError('Vui lòng trả lời đủ các câu hỏi bắt buộc.')
@@ -532,6 +542,7 @@ function JobDetail({ job, session, saved, application, saving, applicationLoadin
   const withdrawn = application?.status === 'WITHDRAWN'
   const canSendAgain = canReapply(application)
   const applicationBusy = applicationLoading || Boolean(applicationError)
+  const acceptsApplications = !job.isDevDemo || job.demoApplicationEnabled === true
   function startApply(event, opener = event.currentTarget) {
     if (!session) return onApply(job)
     if (applicationBusy || !isCurrentSession(session.context)) return
@@ -544,18 +555,17 @@ function JobDetail({ job, session, saved, application, saving, applicationLoadin
       <CompanyLogo company={job.company} className="public-company-logo large" fallbackAs="div" />
       <div><span className="job-age">{relativeDate(job.createdAt)}</span><h1>{job.title}</h1><Link className="public-company-link" to={`/companies/${job.company?.id}`}>{job.company?.name}</Link></div>
     </div>
-    {job.isDevDemo && <p className="board-message">Vị trí mô phỏng không nhận hồ sơ ứng tuyển.</p>}
     <div className="public-detail-actions">
       <button type="button" className={`public-save-button ${saved ? 'saved' : ''}`} aria-pressed={saved} disabled={saving} onClick={() => onSave(job)}>{saving ? 'Đang lưu...' : <><SaveHeart saved={saved} />{saved ? 'Đã lưu' : 'Lưu việc'}</>}</button>
-      {!job.isDevDemo && session?.user?.role === 'CANDIDATE' && (application && !canSendAgain
+      {acceptsApplications && session?.user?.role === 'CANDIDATE' && (application && !canSendAgain
         ? <Link className="primary-button" to="/my-jobs?tab=applied">{withdrawn ? 'Đã rút · Xem đơn' : 'Đã ứng tuyển · Xem đơn'}</Link>
-        : <button ref={applyButtonRef} type="button" className="primary-button" onClick={startApply} disabled={applicationBusy}>{applicationLoading ? 'Đang kiểm tra đơn...' : canSendAgain ? 'Ứng tuyển lại' : 'Ứng tuyển'}</button>)}
-      {!job.isDevDemo && !session && <LoginAction returnTo={`${returnTo}#continue-apply`}>Đăng nhập để ứng tuyển</LoginAction>}
+        : <button ref={applyButtonRef} type="button" className="primary-button" onClick={startApply} disabled={applicationBusy}>{applicationLoading ? 'Đang kiểm tra đơn...' : canSendAgain ? 'Ứng tuyển lại' : job.isDevDemo ? 'Ứng tuyển ngay' : 'Ứng tuyển'}</button>)}
+      {acceptsApplications && !session && <LoginAction returnTo={`${returnTo}#continue-apply`}>{job.isDevDemo ? 'Ứng tuyển ngay' : 'Đăng nhập để ứng tuyển'}</LoginAction>}
       {['CANDIDATE', 'RECRUITER'].includes(session?.user?.role) && <button type="button" className="ghost-button" onClick={() => setReportOpen(true)}>Báo cáo</button>}
     </div>
     {withdrawn && canSendAgain && <Badge>Đã rút</Badge>}
     {withdrawn && <ReapplyBlockedReason code={application.reapply?.blockedReason} />}
-    {continuation && !(continuation === 'apply' && (job.isDevDemo || (application && !canSendAgain))) && !(continuation === 'save' && saved) &&
+    {continuation && !(continuation === 'apply' && (!acceptsApplications || (application && !canSendAgain))) && !(continuation === 'save' && saved) &&
       <div className="board-message" role="status">
         <p>{continuation === 'save' ? 'Bạn đã quay lại tin này. Hãy xác nhận nếu muốn lưu việc làm.'
           : canSendAgain ? 'Bạn có thể gửi lại hồ sơ đã rút cho tin này.' : 'Bạn đã quay lại tin này. Hãy chọn CV và xác nhận nếu muốn ứng tuyển.'}</p>
@@ -580,6 +590,9 @@ function JobDetail({ job, session, saved, application, saving, applicationLoadin
     {!job.isDevDemo && <MatchPanel key={`${job.id}:${session?.context?.generation}`} job={job} session={session} returnTo={returnTo} />}
     <div className="public-detail-copy">
       <h2>Mô tả công việc</h2><p>{job.description}</p>
+      {job.isDevDemo && <p>{acceptsApplications
+        ? 'Tin tuyển dụng này thuộc bộ dữ liệu mô phỏng của Job Connect.'
+        : 'Vị trí mô phỏng không nhận hồ sơ ứng tuyển.'}</p>}
       <h2>Kỹ năng yêu cầu</h2>{job.skills?.length ? <div className="skill-chips">{job.skills.map((item) => <span key={item.skillId}>{item.skill.name}</span>)}</div> : <p>Nhà tuyển dụng chưa nêu kỹ năng cụ thể.</p>}
       {similarJobs.length > 0 && <section className="similar-jobs" aria-labelledby="similar-jobs-title"><h2 id="similar-jobs-title">Việc làm tương tự</h2>{similarJobs.map((item) => <Link key={item.id} to={`/jobs/${item.id}${returnTo.includes('?') ? returnTo.slice(returnTo.indexOf('?')) : ''}`}><strong>{item.title}</strong><span>{item.company?.name} · {item.location || 'Toàn quốc'}</span></Link>)}</section>}
       {session && applyOpen && <ApplyWizard job={job} resumes={resumes} setResumes={setResumes}
@@ -664,6 +677,9 @@ export default function JobBoardPage() {
     Object.hasOwn(filterLabels, key) && value && (key !== 'requiresCv' || value === 'true' || value === 'false')
   ))
   const showDetailPanel = Boolean(id || status.loading || (!status.listError && jobs.length))
+  const currentPage = Number(appliedFilters.page || 1)
+  const canGoBack = !status.loading && currentPage > 1
+  const canGoForward = !status.loading && currentPage < pagination?.totalPages
   const similarJobs = useMemo(() => {
     if (!selectedJobData) return []
     const selectedSkills = new Set(selectedJobData.skills?.map(({ skill }) => skill.name) || [])
@@ -992,7 +1008,11 @@ export default function JobBoardPage() {
             : pageChanged ? <EmptyState title="Danh sách việc làm vừa thay đổi" description="Về trang đầu để xem danh sách mới nhất." action={<button type="button" className="secondary-button" onClick={() => changePage(1)}>Về trang đầu</button>} />
             : jobs.length ? jobs.map((job) => <JobCard key={job.id} job={job} active={String(job.id) === id} saved={savedIds.has(job.id)} application={applicationsByJob?.get(job.id)} saving={savingId === job.id} jobHref={`/jobs/${job.id}${searchParams.toString() ? `?${searchParams}` : ''}`} onSave={handleSave} />)
               : !status.error && <EmptyState title={emptyReason === "filtered" ? "Không tìm thấy việc làm phù hợp" : "Hiện chưa có việc làm"} description={emptyReason === "filtered" ? "Thử thay đổi từ khóa hoặc bộ lọc." : "Các tin tuyển dụng mới sẽ xuất hiện tại đây."} action={emptyReason === "filtered" && hasActiveFilters ? <button type="button" className="secondary-button" onClick={clearFilters}>Đặt lại bộ lọc</button> : null} />}
-          {pagination?.totalPages > 1 && <nav className="pagination" aria-label="Phân trang việc làm">{Array.from({ length: pagination.totalPages }, (_, index) => index + 1).map((page) => <button aria-current={Number(appliedFilters.page || 1) === page ? 'page' : undefined} className={Number(appliedFilters.page || 1) === page ? 'active' : ''} key={page} onClick={() => changePage(page)}>{page}</button>)}</nav>}
+          {pagination?.totalPages > 1 && <nav className="home-job-pagination" aria-label="Phân trang việc làm">
+            <button type="button" className="home-arrow" aria-label="Trang trước" aria-disabled={!canGoBack} onClick={() => { if (canGoBack) changePage(currentPage - 1) }}><span aria-hidden="true">‹</span></button>
+            <span role="status">Trang {currentPage} / {pagination.totalPages}</span>
+            <button type="button" className="home-arrow" aria-label="Trang sau" aria-disabled={!canGoForward} onClick={() => { if (canGoForward) changePage(currentPage + 1) }}><span aria-hidden="true">›</span></button>
+          </nav>}
         </div>
         {showDetailPanel && <div className={`public-job-detail-column ${id && selectedJob ? '' : 'is-empty'}`} role="region" aria-label="Chi tiết việc làm"
           aria-busy={(id ? !selectedJob || detailState.loading : status.loading) || undefined}>

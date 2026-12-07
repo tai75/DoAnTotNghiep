@@ -124,7 +124,7 @@ async function claimInterview(transaction, interview, data, allowedStatuses) {
   return transaction.interview.findUnique({ where: { id: interview.id } });
 }
 
-async function cancelActiveInterviewsForTerminalApplication(transaction, application, reason) {
+async function cancelActiveInterviewsForTerminalApplication(transaction, application, reason, simulation = false) {
   if (!TERMINAL_APPLICATION_STATUSES.has(application.status)) return 0;
   const active = await transaction.interview.findMany({
     where: { applicationId: application.id, status: { in: ACTIVE_INTERVIEW_STATUSES } },
@@ -137,7 +137,7 @@ async function cancelActiveInterviewsForTerminalApplication(transaction, applica
     cancelled += 1;
     await notify(transaction, {
       userId: interview.application.candidate.userId,
-      type: 'INTERVIEW_CANCELLED', title: 'Lịch phỏng vấn đã hủy',
+      type: 'INTERVIEW_CANCELLED', title: simulation ? 'Trình diễn · Lịch phỏng vấn đã hủy' : 'Lịch phỏng vấn đã hủy',
       content: reason || `Lịch phỏng vấn vị trí ${interview.application.job.title} đã được hủy do trạng thái hồ sơ thay đổi.`,
       role: 'CANDIDATE', interviewId: interview.id
     });

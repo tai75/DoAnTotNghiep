@@ -38,6 +38,7 @@ const { assertReusableResume, matchingResumeLineage, resumeFileSelect, resumeLin
   sendResumeAttachment, dispositionTargets, availableResumeFile } = require('../services/resumeWrites');
 const { lockTalentCandidate, talentWriteTransaction } = require('../services/talentInvitation.service');
 const { publicJobEligibility } = require('../services/publicJobEligibility.service');
+const demo = require('../services/demoApplicationLocal.service');
 const dto = require('../utils/candidateDto');
 const { currentLineage, unavailableLabel } = require('../services/legacyResumeDisposition');
 const legacyPolicy = config.legacyResumeDisposition;
@@ -154,6 +155,13 @@ const noteIdSchema = z.object({
 
 const router = require('express').Router();
 
+async function requireApplicationRecruiter(req, res, next) {
+  if (req.user.role === 'RECRUITER' &&
+      await demo.approvedCompany(prisma, req.recruiter?.companyId, req.user.id)) return next();
+  return requireVerifiedRecruiterCompany(req, res, next);
+}
+
+
 async function lockApplication(transaction, applicationId, include) {
   await transaction.$queryRaw`SELECT id FROM applications WHERE id = ${applicationId} FOR UPDATE`;
   return transaction.application.findUnique({
@@ -161,7 +169,7 @@ async function lockApplication(transaction, applicationId, include) {
   });
 }
 
-async function requireTransactionalRecruiter(transaction, userId) {
+async function requireTransactionalRecruiter(transaction, userId, scopedDemo = false) {
   const recruiter = await transaction.recruiter.findUnique({
     where: { userId },
     select: {
@@ -170,6 +178,7 @@ async function requireTransactionalRecruiter(transaction, userId) {
       company: { select: { status: true, verificationStatus: true, verificationVersion: true } }
     }
   });
+  if (scopedDemo && recruiter && await demo.approvedCompany(transaction, recruiter.companyId, userId)) return recruiter;
   const access = recruiterCompanyAccess(recruiter?.company, true);
   if (access.reason === 'SUSPENDED') throw new ApiError(403, 'Doanh nghiệp đang bị đình chỉ hoạt động');
   if (!access.allowed) {
@@ -194,18 +203,31 @@ function candidateSafeHistoryNote(transition, note) {
 }
 
 function withLineageFields(fields, candidate = false) {
+  const job = candidate ? { select: { ...fields.job.select, companyId: true, moderationNote: true } } : fields.job;
   const history = { ...fields.history, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] };
   if (!legacyPolicy && !candidate) return { ...fields, history };
-  return { ...fields, history, ...resumeLineageSelect,
+  return { ...fields, job, history, ...resumeLineageSelect,
     resume: { select: { ...fields.resume.select, ...resumeFileSelect, ...(candidate && { archivedAt: true }) } } };
 }
 
+function serializeApplicationForViewer(application, fields, candidate) {
+  const result = dto.serialize(application, fields);
+  if (!demo.isDemoJob(application.job)) return result;
+
+  result.isDemoApplication = true;
+  if (!candidate && result.candidate) {
+    result.candidate = { id: result.candidate.id, user: { fullName: result.candidate.user.fullName },
+      skills: [], educations: [], experiences: [], projects: [] };
+  }
+  return result;
+}
+
 function applicationForViewer(application, isCandidate) {
-  return dto.serialize(application, isCandidate ? dto.applicationDetail : recruiterApplicationFields);
+  return serializeApplicationForViewer(application, isCandidate ? dto.applicationDetail : recruiterApplicationFields, isCandidate);
 }
 
 async function applicationWithResumeAvailability(application, fields, candidate = false) {
-  const result = dto.serialize(application, fields);
+  const result = serializeApplicationForViewer(application, fields, candidate);
   if (legacyPolicy?.applicationIds.includes(application.id) && matchingResumeLineage(application) &&
     legacyPolicy.matchesReference(application.resumePathSnapshot) && await prisma.$transaction(tx =>
       currentLineage(tx, legacyPolicy, application.resume), { isolationLevel: 'RepeatableRead' })) {
@@ -251,13 +273,17 @@ async function sendStatusEmailBestEffort({ applicationId, email, jobTitle, statu
 const applicationJobUnavailable = () => new ApiError(404, 'Việc làm không tồn tại hoặc đã hết hạn');
 const reapplyJobUnavailable = () => new ApiError(404, 'Tin tuyển dụng không còn nhận hồ sơ.', { code: 'JOB_NOT_AVAILABLE' });
 
-async function readEligibleApplicationJob(database, scope, unavailable = applicationJobUnavailable) {
+async function readEligibleApplicationJob(database, scope, userId, unavailable = applicationJobUnavailable) {
+  const where = demo.enabled()
+    ? { OR: [{ AND: [publicJobEligibility(), demo.ordinaryJobWhere()] }, demo.eligibleDemoJobWhere()] }
+    : { AND: [publicJobEligibility(), demo.ordinaryJobWhere()] };
   const job = await database.job.findFirst({
-    where: { ...scope, ...publicJobEligibility() },
+    where: { ...scope, ...where },
     include: { skills: { include: { skill: true } }, screeningQuestions: { orderBy: { id: 'asc' } } }
   });
   if (!job) throw unavailable();
-  return job;
+  const demoRecruiter = demo.isDemoJob(job) ? await demo.demoJobAccess(database, userId, job) : null;
+  return { job, demoRecruiter };
 }
 
 async function lockApplicationJob(transaction, jobId, companyId, unavailable = applicationJobUnavailable) {
@@ -289,16 +315,24 @@ router.post('/jobs/:jobId', authenticate, authorize('CANDIDATE'), validate(apply
   const { jobId } = req.params;
   const candidate = await prisma.candidate.findUnique({ where: { userId: req.user.id }, include: { skills: { include: { skill: true } } } });
   if (!candidate) throw new ApiError(404, 'Không tìm thấy hồ sơ người tìm việc');
-  const precheckJob = await readEligibleApplicationJob(prisma, { id: jobId });
+  const { job: precheckJob } = await readEligibleApplicationJob(prisma, { id: jobId }, req.user.id);
   const existing = await prisma.application.findUnique({ where: { candidateId_jobId: { candidateId: candidate.id, jobId } } });
   if (existing) throw new ApiError(409, 'Bạn đã ứng tuyển vào việc làm này');
   const answersByQuestion = new Map(req.body.answers.map((item) => [item.questionId, item.answer.trim()]));
   validateApplicationJobInputs(precheckJob, req.body.resumeId, answersByQuestion);
   const application = await talentWriteTransaction(async (transaction) => {
     if (!await lockTalentCandidate(transaction, candidate.id)) throw new ApiError(404, 'Không tìm thấy hồ sơ người tìm việc');
+    if (demo.isDemoJob(precheckJob)) {
+      const { id: userId, tokenVersion } = req.user;
+      const { id: sid } = req.authSession;
+      const [userRow] = await transaction.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR SHARE`;
+      const [sessionRow] = await transaction.$queryRaw`SELECT id FROM auth_sessions WHERE id = ${sid} FOR SHARE`;
+      const actor = userRow && sessionRow && await accessSessionUser({ sid, userId, tokenVersion }, transaction);
+      if (!actor || actor.user.role !== 'CANDIDATE') throw demo.unavailable();
+    }
     const { companyId } = precheckJob;
     await lockApplicationJob(transaction, jobId, companyId);
-    const job = await readEligibleApplicationJob(transaction, { id: jobId, companyId });
+    const { job, demoRecruiter } = await readEligibleApplicationJob(transaction, { id: jobId, companyId }, req.user.id);
     const duplicate = await transaction.application.findUnique({
       where: { candidateId_jobId: { candidateId: candidate.id, jobId } }, select: { id: true }
     });
@@ -308,10 +342,11 @@ router.post('/jobs/:jobId', authenticate, authorize('CANDIDATE'), validate(apply
     if (req.body.resumeId) {
       const resume = await transaction.candidateResume.findFirst({
         where: { id: req.body.resumeId, candidateId: candidate.id },
-        select: { path: true, archivedAt: true }
+        select: { ...resumeFileSelect, archivedAt: true }
       });
       if (!resume) throw new ApiError(400, 'CV này không thuộc tài khoản của bạn');
       assertReusableResume(resume, req.body.resumeId);
+      if (demoRecruiter && !await availableResumeFile(resume)) throw previewUnavailable();
       resumePathSnapshot = resume.path;
     }
     const match = calculateMatchScore(candidate, job);
@@ -366,13 +401,14 @@ router.post('/jobs/:jobId', authenticate, authorize('CANDIDATE'), validate(apply
         algorithmVersion: 'weighted-v1'
       }
     });
-    const recruiters = await transaction.recruiter.findMany({ where: { companyId: job.companyId }, select: { userId: true } });
+    const recruiters = demoRecruiter ? [demoRecruiter]
+      : await transaction.recruiter.findMany({ where: { companyId: job.companyId }, select: { userId: true } });
     if (recruiters.length) {
       await transaction.notification.createMany({
         data: recruiters.map(({ userId }) => ({
           userId,
           type: 'NEW_APPLICATION',
-          title: 'Có đơn ứng tuyển mới',
+          title: demoRecruiter ? demo.demoTitle('Có đơn ứng tuyển mới') : 'Có đơn ứng tuyển mới',
           content: `Có hồ sơ ứng tuyển mới cho vị trí ${job.title}.`,
           link: `/recruiter?section=applications&applicationId=${result.id}`
         }))
@@ -454,9 +490,10 @@ router.post('/:id/reapply', authenticate, authorize('CANDIDATE'), validate(reapp
     if (!application || application.candidate.userId !== userId || application.candidateId !== hint.candidateId ||
         application.jobId !== hint.jobId || application.job.companyId !== hint.job.companyId) throw applicationNotFound();
 
+    const access = await demo.applicationAccess(tx, id, userId, 'CANDIDATE');
     const decision = decideApplicationReapply(application, withdrawalEventId);
     if (decision.event) return reapplyReceipt(application, withdrawalEventId, decision.statusVersion, decision.event, true);
-    const job = await readEligibleApplicationJob(tx, { id: hint.jobId, companyId: hint.job.companyId }, reapplyJobUnavailable);
+    const { job } = await readEligibleApplicationJob(tx, { id: hint.jobId, companyId: hint.job.companyId }, userId, reapplyJobUnavailable);
     await validateReapplyInputs(application, job);
     const transition = await applyApplicationTransition(tx, {
       application, actor: 'CANDIDATE', targetStatus: 'APPLIED', operation: APPLICATION_TRANSITION_OPERATIONS.REAPPLY,
@@ -469,10 +506,11 @@ router.post('/:id/reapply', authenticate, authorize('CANDIDATE'), validate(reapp
       actorUserId: userId, actorRole: 'CANDIDATE', applicationId: id, fromStatus: 'WITHDRAWN', toStatus: 'APPLIED',
       source: 'CANDIDATE_REAPPLY', withdrawalEventId, reapplyEventId: event.id
     });
-    const recruiters = await tx.recruiter.findMany({ where: { companyId: job.companyId }, select: { userId: true } });
+    const recruiters = access.demo ? [{ userId: access.recruiterUserId }]
+      : await tx.recruiter.findMany({ where: { companyId: job.companyId }, select: { userId: true } });
     if (recruiters.length) {
       await tx.notification.createMany({ data: recruiters.map(({ userId }) => ({
-        userId, type: 'APPLICATION_STATUS_CHANGED', title: 'Hồ sơ đã được ứng tuyển lại',
+        userId, type: 'APPLICATION_STATUS_CHANGED', title: access.demo ? demo.demoTitle('Hồ sơ đã được ứng tuyển lại') : 'Hồ sơ đã được ứng tuyển lại',
         content: `Người tìm việc đã gửi lại hồ sơ cho vị trí ${job.title}.`,
         link: `/recruiter?section=applications&applicationId=${id}`
       })) });
@@ -492,12 +530,12 @@ router.get('/me', authenticate, authorize('CANDIDATE'), asyncHandler(async (req,
   const candidate = await prisma.candidate.findUnique({ where: { userId: req.user.id }, select: { id: true } });
   if (!candidate) throw new ApiError(404, 'Không tìm thấy hồ sơ người tìm việc');
   const [applications] = await prisma.$transaction([prisma.application.findMany({
-    where: { candidateId: candidate.id }, select: withLineageFields(dto.application, true), orderBy: { appliedAt: 'desc' }
+    where: { candidateId: candidate.id, ...await demo.candidateApplicationWhere(prisma, req.user.id) }, select: withLineageFields(dto.application, true), orderBy: { appliedAt: 'desc' }
   })], repeatableRead);
   res.json({ success: true, data: await Promise.all(applications.map(item => applicationWithResumeAvailability(item, dto.application, true))) });
 }));
 
-router.get('/managed', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(recruiterListSchema), asyncHandler(async (req, res) => {
+router.get('/managed', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireApplicationRecruiter, validate(recruiterListSchema), asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const recruiter = await prisma.recruiter.findUnique({ where: { userId: req.user.id } });
   if (!recruiter) throw new ApiError(403, 'Tài khoản chưa được liên kết với nhà tuyển dụng');
@@ -505,7 +543,7 @@ router.get('/managed', authenticate, authorize('RECRUITER'), requireActiveRecrui
   const where = {
     ...(jobId ? { jobId } : {}),
     ...(status ? { status } : {}),
-    job: { companyId: recruiter.companyId }
+    AND: [await demo.recruiterApplicationWhere(prisma, req.recruiter, req.user.id)]
   };
   if (minScore !== undefined) where.matchScore = { score: { gte: minScore } };
   const orderBy = sort === 'score' ? { matchScore: { score: 'desc' } } : { appliedAt: 'desc' };
@@ -523,19 +561,20 @@ router.get('/managed', authenticate, authorize('RECRUITER'), requireActiveRecrui
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
 }));
 
-router.post('/managed/bulk-reject', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(bulkRejectSchema), asyncHandler(async (req, res) => {
+router.post('/managed/bulk-reject', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireApplicationRecruiter, validate(bulkRejectSchema), asyncHandler(async (req, res) => {
   const applicationIds = [...new Set(req.body.applicationIds)].sort((left, right) => left - right);
   const updated = await prisma.$transaction(async (transaction) => {
-    const recruiter = await requireTransactionalRecruiter(transaction, req.user.id);
     const changedIds = [];
     for (const applicationId of applicationIds) {
       const application = await lockApplication(transaction, applicationId, {
         job: true,
         candidate: { select: { userId: true } }
       });
-      if (!application || application.job.companyId !== recruiter.companyId) {
-        throw new ApiError(403, 'Một số hồ sơ không thuộc công ty của bạn');
-      }
+      if (!application) throw demo.unavailable();
+      const access = await demo.applicationAccess(transaction, applicationId, req.user.id, 'RECRUITER');
+      const recruiter = await requireTransactionalRecruiter(transaction, req.user.id, access.demo);
+      if (application.job.companyId !== recruiter.companyId) throw demo.unavailable();
+      const message = req.body.message;
       assertApplicationStatusVersion(application, req.body.expectedStatusVersions?.[String(application.id)]);
       if (application.status !== 'REJECTED') {
         assertExpectedStatus(application, req.body.expectedStatuses[String(application.id)]);
@@ -546,7 +585,7 @@ router.post('/managed/bulk-reject', authenticate, authorize('RECRUITER'), requir
         actor: 'RECRUITER'
       });
       if (!transition.changed) continue;
-      await transaction.applicationStatusHistory.create({ data: { applicationId: application.id, fromStatus: application.status, toStatus: 'REJECTED', note: req.body.message } });
+      await transaction.applicationStatusHistory.create({ data: { applicationId: application.id, fromStatus: application.status, toStatus: 'REJECTED', note: message } });
       await recordApplicationStatusAudit(transaction, {
         actorUserId: req.user.id,
         actorRole: 'RECRUITER',
@@ -554,10 +593,10 @@ router.post('/managed/bulk-reject', authenticate, authorize('RECRUITER'), requir
         fromStatus: application.status,
         toStatus: 'REJECTED',
         source: 'BULK_REJECT',
-        reason: req.body.message
+        reason: message
       });
-      await cancelActiveInterviewsForTerminalApplication(transaction, { ...application, status: 'REJECTED' }, req.body.message);
-      await transaction.notification.create({ data: { userId: application.candidate.userId, type: 'APPLICATION_STATUS_CHANGED', title: 'Đơn ứng tuyển được cập nhật', content: req.body.message || `Đơn ứng tuyển vị trí ${application.job.title} đã bị từ chối.`, link: '/my-jobs?tab=applied' } });
+      await cancelActiveInterviewsForTerminalApplication(transaction, { ...application, status: 'REJECTED' }, message, access.demo);
+      await transaction.notification.create({ data: { userId: application.candidate.userId, type: 'APPLICATION_STATUS_CHANGED', title: access.demo ? demo.demoTitle('Đơn ứng tuyển được cập nhật') : 'Đơn ứng tuyển được cập nhật', content: message || `Đơn ứng tuyển vị trí ${application.job.title} đã bị từ chối.`, link: '/my-jobs?tab=applied' } });
       changedIds.push(application.id);
     }
     return changedIds;
@@ -565,19 +604,32 @@ router.post('/managed/bulk-reject', authenticate, authorize('RECRUITER'), requir
   res.json({ success: true, data: { applicationIds: updated } });
 }));
 
-router.post('/:id/notes', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(noteSchema), asyncHandler(async (req, res) => {
+router.post('/:id/notes', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireApplicationRecruiter, validate(noteSchema), asyncHandler(async (req, res) => {
   const recruiter = await prisma.recruiter.findUnique({ where: { userId: req.user.id } });
   const application = await prisma.application.findUnique({ where: { id: req.params.id }, include: { job: true } });
   if (!recruiter || !application || application.job.companyId !== recruiter.companyId) throw new ApiError(403, 'Bạn không quản lý việc làm này');
-  const note = await prisma.applicationNote.create({ data: { applicationId: application.id, authorUserId: req.user.id, content: req.body.content }, include: { author: { select: { id: true, fullName: true } } } });
+  const note = await prisma.$transaction(async tx => {
+    const locked = await lockApplication(tx, application.id, { job: true });
+    const access = await demo.applicationAccess(tx, application.id, req.user.id, 'RECRUITER');
+    const current = await requireTransactionalRecruiter(tx, req.user.id, access.demo);
+    if (!locked || locked.job.companyId !== current.companyId) throw demo.unavailable();
+    return tx.applicationNote.create({ data: { applicationId: application.id, authorUserId: req.user.id,
+      content: req.body.content }, include: { author: { select: { id: true, fullName: true } } } });
+  });
   res.status(201).json({ success: true, data: note });
 }));
 
-router.delete('/:id/notes/:noteId', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(noteIdSchema), asyncHandler(async (req, res) => {
+router.delete('/:id/notes/:noteId', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireApplicationRecruiter, validate(noteIdSchema), asyncHandler(async (req, res) => {
   const recruiter = await prisma.recruiter.findUnique({ where: { userId: req.user.id } });
   const note = await prisma.applicationNote.findUnique({ where: { id: req.params.noteId }, include: { application: { include: { job: true } } } });
   if (!recruiter || !note || note.application.job.companyId !== recruiter.companyId) throw new ApiError(403, 'Bạn không quản lý việc làm này');
-  await prisma.applicationNote.delete({ where: { id: note.id } });
+  await prisma.$transaction(async tx => {
+    const locked = await lockApplication(tx, note.applicationId, { job: true });
+    const access = await demo.applicationAccess(tx, note.applicationId, req.user.id, 'RECRUITER');
+    const current = await requireTransactionalRecruiter(tx, req.user.id, access.demo);
+    if (!locked || locked.job.companyId !== current.companyId) throw demo.unavailable();
+    await tx.applicationNote.delete({ where: { id: note.id, applicationId: locked.id } });
+  });
   res.json({ success: true });
 }));
 
@@ -596,13 +648,15 @@ async function applicationResumeFor(req, unavailable) {
   if (!application) throw new ApiError(404, 'Không tìm thấy hồ sơ ứng tuyển');
   if (!matchingResumeLineage(application)) throw unavailable();
   if (dispositionTargets(application.resumeId)) throw unavailable(unavailableLabel);
+  const access = await demo.applicationAccess(prisma, application.id, req.user.id, 'RECRUITER');
+  if (!access.demo && req.recruiter.company.verificationStatus !== 'VERIFIED') throw demo.unavailable();
   return application.resume;
 }
 
 const previewUnavailable = (message = 'CV không khả dụng') => new ApiError(404, message, { code: 'CV_PREVIEW_NOT_AVAILABLE' });
 const downloadUnavailable = (message = 'CV không khả dụng') => new ApiError(404, message, { code: 'CV_DOWNLOAD_NOT_AVAILABLE' });
 const recruiterResumeAccess = [authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany,
-  requireVerifiedRecruiterCompany, validate(resumePreviewSchema)];
+  requireApplicationRecruiter, validate(resumePreviewSchema)];
 
 router.get('/:applicationId/resume/download', ...recruiterResumeAccess, asyncHandler(async (req, res) => {
   const resume = await applicationResumeFor(req, downloadUnavailable);
@@ -644,12 +698,12 @@ router.get('/:applicationId/resume/preview', ...recruiterResumeAccess, asyncHand
   res.status(200).send(file.buffer);
 }));
 
-router.get('/:id', authenticate, requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(idSchema), asyncHandler(async (req, res) => {
+router.get('/:id', authenticate, requireActiveRecruiterCompany, requireApplicationRecruiter, validate(idSchema), asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const where = { id: req.params.id };
   if (req.user.role === 'CANDIDATE') {
     const [application] = await prisma.$transaction([prisma.application.findUnique({
-      where: { ...where, candidate: { userId: req.user.id } },
+      where: { ...where, candidate: { userId: req.user.id }, AND: [await demo.candidateApplicationWhere(prisma, req.user.id)] },
       select: { ...withLineageFields(dto.applicationDetail, true), candidate: { select: { userId: true } } }
     })], repeatableRead);
     if (application?.candidate.userId === req.user.id) {
@@ -663,7 +717,7 @@ router.get('/:id', authenticate, requireActiveRecruiterCompany, requireVerifiedR
   }
 
   const [application] = await prisma.$transaction([prisma.application.findUnique({
-    where,
+    where: { ...where, AND: [await demo.recruiterApplicationWhere(prisma, req.recruiter, req.user.id)] },
     select: { ...withLineageFields(recruiterApplicationFields), job: { include: { company: true } } }
   })], repeatableRead);
   if (!application) throw new ApiError(404, 'Không tìm thấy hồ sơ ứng tuyển');
@@ -677,6 +731,7 @@ router.patch('/:id/withdraw', authenticate, authorize('CANDIDATE'), validate(wit
     const candidate = await transaction.candidate.findUnique({ where: { userId: req.user.id } });
     const application = await lockApplication(transaction, req.params.id);
     if (!application || !candidate || application.candidateId !== candidate.id) throw new ApiError(404, 'Không tìm thấy hồ sơ ứng tuyển');
+    const access = await demo.applicationAccess(transaction, application.id, req.user.id, 'CANDIDATE');
     assertApplicationStatusVersion(application, req.body.expectedStatusVersion, req.body.expectedStatus);
     if (application.status !== 'WITHDRAWN') assertExpectedStatus(application, req.body.expectedStatus);
     const transition = await applyApplicationTransition(transaction, {
@@ -694,22 +749,24 @@ router.patch('/:id/withdraw', authenticate, authorize('CANDIDATE'), validate(wit
       toStatus: 'WITHDRAWN',
       source: 'CANDIDATE_WITHDRAW'
     });
-    await cancelActiveInterviewsForTerminalApplication(transaction, { ...application, status: 'WITHDRAWN' }, 'Người tìm việc đã rút hồ sơ ứng tuyển.');
-    const recruiterUsers = await transaction.recruiter.findMany({ where: { company: { jobs: { some: { id: application.jobId } } } }, select: { userId: true } });
-    if (recruiterUsers.length) await transaction.notification.createMany({ data: recruiterUsers.map(({ userId }) => ({ userId, type: 'APPLICATION_STATUS_CHANGED', title: 'Hồ sơ ứng tuyển đã được rút', content: 'Một hồ sơ ứng tuyển đã được rút.', link: `/recruiter?section=applications&applicationId=${application.id}` })) });
+    await cancelActiveInterviewsForTerminalApplication(transaction, { ...application, status: 'WITHDRAWN' }, 'Người tìm việc đã rút hồ sơ ứng tuyển.', access.demo);
+    const recruiterUsers = access.demo ? [{ userId: access.recruiterUserId }] : await transaction.recruiter.findMany({ where: { company: { jobs: { some: { id: application.jobId } } } }, select: { userId: true } });
+    if (recruiterUsers.length) await transaction.notification.createMany({ data: recruiterUsers.map(({ userId }) => ({ userId, type: 'APPLICATION_STATUS_CHANGED', title: access.demo ? demo.demoTitle('Hồ sơ ứng tuyển đã được rút') : 'Hồ sơ ứng tuyển đã được rút', content: 'Một hồ sơ ứng tuyển đã được rút.', link: `/recruiter?section=applications&applicationId=${application.id}` })) });
     return transition.application;
   }, readCommitted);
   res.json({ success: true, data: dto.serialize(updated, dto.withdrawReceipt) });
 }));
 
-router.patch('/:id/status', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireVerifiedRecruiterCompany, validate(statusSchema), asyncHandler(async (req, res) => {
+router.patch('/:id/status', authenticate, authorize('RECRUITER'), requireActiveRecruiterCompany, requireApplicationRecruiter, validate(statusSchema), asyncHandler(async (req, res) => {
   const updated = await prisma.$transaction(async (transaction) => {
     const application = await lockApplication(transaction, req.params.id, {
       job: true,
       candidate: { include: { user: { select: { id: true, email: true } } } }
     });
     if (!application) throw new ApiError(404, 'Không tìm thấy hồ sơ ứng tuyển');
-    const recruiter = await requireTransactionalRecruiter(transaction, req.user.id);
+    const access = await demo.applicationAccess(transaction, application.id, req.user.id, 'RECRUITER');
+    const recruiter = await requireTransactionalRecruiter(transaction, req.user.id, access.demo);
+    const note = req.body.note;
     if (application.job.companyId !== recruiter.companyId) throw new ApiError(403, 'Bạn không quản lý việc làm này');
     assertApplicationStatusVersion(application, req.body.expectedStatusVersion);
     if (application.status !== req.body.status) assertExpectedStatus(application, req.body.expectedStatus);
@@ -720,7 +777,7 @@ router.patch('/:id/status', authenticate, authorize('RECRUITER'), requireActiveR
       application,
       targetStatus: req.body.status,
       actor: 'RECRUITER',
-      reason: req.body.note,
+      reason: note,
       activeInterviewCount
     });
     if (!transition.changed) {
@@ -731,7 +788,7 @@ router.patch('/:id/status', authenticate, authorize('RECRUITER'), requireActiveR
         applicationId: application.id,
         fromStatus: application.status,
         toStatus: req.body.status,
-        note: candidateSafeHistoryNote(transition, req.body.note)
+        note: candidateSafeHistoryNote(transition, note)
       }
     });
     await recordApplicationStatusAudit(transaction, {
@@ -741,26 +798,26 @@ router.patch('/:id/status', authenticate, authorize('RECRUITER'), requireActiveR
       fromStatus: application.status,
       toStatus: req.body.status,
       source: 'STATUS_UPDATE',
-      reason: transition.decision.correction ? req.body.note : undefined
+      reason: transition.decision.correction ? note : undefined
     });
-    await cancelActiveInterviewsForTerminalApplication(transaction, { ...application, status: req.body.status }, req.body.note);
+    await cancelActiveInterviewsForTerminalApplication(transaction, { ...application, status: req.body.status }, note, access.demo);
     await transaction.notification.create({
       data: {
         userId: application.candidate.userId,
         type: 'APPLICATION_STATUS_CHANGED',
-        title: 'Đơn ứng tuyển được cập nhật',
+        title: access.demo ? demo.demoTitle('Đơn ứng tuyển được cập nhật') : 'Đơn ứng tuyển được cập nhật',
         content: applicationStatusNotificationContent(application.job.title, req.body.status),
         link: `/my-jobs?tab=applied`
       }
     });
     return {
       result: transition.application,
-      email: application.candidate.user.email,
+      email: access.demo ? null : application.candidate.user.email,
       jobTitle: application.job.title,
       changed: true
     };
   }, readCommitted);
-  if (updated.changed) {
+  if (updated.changed && updated.email) {
     await sendStatusEmailBestEffort({
       applicationId: req.params.id,
       email: updated.email,

@@ -240,6 +240,7 @@ const privateReads = [
   /^\/(?:interviews\/(?:candidate|recruiter)(?:\/\d+)?|companies\/(?:me(?:\/verification-requests)?|\d+\/(?:following|reviews\/me)))$/,
   /^\/(?:candidates\/me(?:\/(?:completeness|educations|experiences|projects|resumes(?:\/library)?|saved-jobs|alerts|invitations(?:\/\d+)?))?|candidates\/resumes\/\d+\/download)$/,
   /^\/(?:recruiters\/(?:stats|funnel\/\d+|talent(?:\/\d+|\/searches)?)|admin\/(?:stats|jobs|users(?:\/\d+)?|audit-logs|companies(?:\/\d+)?|verification-requests|reports(?:\/\d+)?|reviews)|ai\/consents)$/,
+  /^\/jobs\/\d+\/screening-questions$/,
   /^\/candidates\/me\/cv-builder\/(?:catalog|drafts(?:\/[a-f0-9-]{36}(?:\/publish-recovery)?)?|exports\/[a-f0-9-]{36}(?:\/pdf)?)$/
 ]
 const cvIdempotentWrite = /^\/candidates\/me\/cv-builder\/(?:drafts(?:\/[a-f0-9-]{36}(?:\/exports|\/publish-recovery\/fence)?)?|exports\/[a-f0-9-]{36}\/publish)$/
@@ -252,9 +253,9 @@ function canRetry401(path, options) {
     Boolean(new Headers(options.headers).get('Idempotency-Key'))
 }
 
-async function requestWithRefresh(path, { sessionScope, ...options } = {}) {
+async function requestWithRefresh(path, { sessionScope, requireSession = false, ...options } = {}) {
   const route = pathname(path)
-  const publicRequest = (options.method || 'GET') === 'GET' && publicRead.test(route)
+  const publicRequest = !requireSession && (options.method || 'GET') === 'GET' && publicRead.test(route)
   const authRequest = guestAuth.has(route)
   const context = publicRequest ? null : session
   const check = () => assertSessionContext(context, options.signal)
@@ -471,7 +472,8 @@ export const jobsApi = {
     status: 410, details: { code: 'matching_version_disabled', version: 'v2' }
   })),
   apply: (jobId, coverLetter, resumeId, answers = []) => submitJobApplication(jobId, coverLetter, resumeId, answers),
-  screeningQuestions: (id) => apiRequest(`/jobs/${id}/screening-questions`)
+  screeningQuestions: (id, requireSession = false) => apiRequest(`/jobs/${id}/screening-questions`,
+    requireSession ? { requireSession, cache: 'no-store' } : undefined)
 }
 
 export const companiesApi = {

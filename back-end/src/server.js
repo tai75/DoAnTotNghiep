@@ -17,6 +17,7 @@ async function start() {
   prisma = require('./config/prisma');
   await verifyCvStartup(config, prisma);
   await require('./services/batchDemoPublication.service').initializeBatchDemoPublication(prisma, config);
+  require('./services/demoApplicationLocal.service').loadDemoApplicationProfile(config);
   gatePassed = true;
   if (stopping) return;
 

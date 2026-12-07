@@ -161,7 +161,7 @@ function InterviewSelection({ id, context, onClose, reloadList }) {
       : detail && <InterviewDetail interview={detail} candidate onAction={openAction} />}
   </Modal>
   <Modal open={Boolean(dialog)} title={action === 'reschedule' ? 'Đề xuất đổi lịch' : action === 'decline' ? 'Từ chối lịch phỏng vấn' : 'Xác nhận tham gia'} onClose={() => !inFlight.current && setDialog(null)}>
-    {dialog && <ResponseForm submitting={saving} withSchedule={action === 'reschedule'}
+    {dialog && <ResponseForm simulation={detail?.isDemoInterview} submitting={saving} withSchedule={action === 'reschedule'}
       submitLabel={action === 'reschedule' ? undefined : action === 'decline' ? 'Xác nhận từ chối' : 'Xác nhận tham gia'}
       onSubmit={payload => run(dialog, payload)} />}
   </Modal>
@@ -178,6 +178,7 @@ function InterviewDetail({ interview, candidate, onAction, onEdit, onCancel, app
   const applicant = application.candidate?.user?.fullName
   return <div className="interview-detail">
     <span className={`interview-status ${interview.status.toLowerCase()}`}>{labels[interview.status]}</span>
+    {interview.isDemoInterview && <p>Lịch phỏng vấn trình diễn</p>}
     <div className="interview-detail-identity">
       <h3>{application.job.title} · Vòng {interview.round}</h3>
       {candidate
@@ -193,11 +194,25 @@ function InterviewDetail({ interview, candidate, onAction, onEdit, onCancel, app
     {interview.mode === 'ONSITE' && <p><strong>Địa điểm:</strong> {interview.location}</p>}
     {interview.mode === 'ONLINE' && interview.status !== 'CANCELLED' && isSafeMeetingUrl(interview.meetingUrl) &&
       <a className="meeting-link" href={interview.meetingUrl} target="_blank" rel="noreferrer noopener">Mở liên kết phỏng vấn</a>}
-    {interview.candidateInstructions && <div className="interview-note"><strong>Hướng dẫn</strong><p>{interview.candidateInstructions}</p></div>}{interview.proposedStart && <div className="interview-note"><strong>Thời gian đề xuất</strong><p>{displayTime(interview.proposedStart, interview.timezone)} – {displayTime(interview.proposedEnd, interview.timezone)}</p></div>}{interview.candidateResponseNote && <div className="interview-note"><strong>Phản hồi của người tham gia</strong><p>{interview.candidateResponseNote}</p></div>}<div className="interview-actions">{candidate && <Link className="secondary-button" to="/messages">Tin nhắn tuyển dụng</Link>}{candidate && interview.status === 'PENDING_RESPONSE' && <button type="button" className="primary-button" onClick={() => onAction('confirm')}>Xác nhận tham gia</button>}{candidate && canRespond && <button type="button" className="secondary-button" onClick={() => onAction('reschedule')}>Đề xuất đổi lịch</button>}{candidate && !finalStatuses.has(interview.status) && <button type="button" className="danger-button" onClick={() => onAction('decline')}>Từ chối</button>}{onEdit && ['PENDING_RESPONSE', 'CONFIRMED', 'RESCHEDULE_REQUESTED'].includes(interview.status) && <button type="button" className="primary-button" onClick={onEdit}>Đổi lịch</button>}{onCancel && ['PENDING_RESPONSE', 'CONFIRMED', 'RESCHEDULE_REQUESTED'].includes(interview.status) && <button type="button" className="danger-button" onClick={onCancel}>Hủy lịch</button>}</div></div>
+    {interview.candidateInstructions && <div className="interview-note"><strong>Hướng dẫn</strong><p>{interview.candidateInstructions}</p></div>}{interview.proposedStart && <div className="interview-note"><strong>Thời gian đề xuất</strong><p>{displayTime(interview.proposedStart, interview.timezone)} – {displayTime(interview.proposedEnd, interview.timezone)}</p></div>}{interview.candidateResponseNote && <div className="interview-note"><strong>Phản hồi của người tham gia</strong><p>{interview.candidateResponseNote}</p></div>}
+    {candidate ? (
+      <div className="interview-actions interview-candidate-actions" role="group" aria-label="Thao tác lịch phỏng vấn">
+        {!interview.isDemoInterview && <Link className="ui-button ui-button-outline" to="/messages">Tin nhắn tuyển dụng</Link>}
+        {interview.status === 'PENDING_RESPONSE' && <Button variant="primary" onClick={() => onAction('confirm')}>Xác nhận tham gia</Button>}
+        {canRespond && <Button variant="outline" onClick={() => onAction('reschedule')}>Đề xuất đổi lịch</Button>}
+        {!finalStatuses.has(interview.status) && <Button variant="danger" onClick={() => onAction('decline')}>Từ chối</Button>}
+      </div>
+    ) : (
+      <div className="interview-actions">
+        {onEdit && ['PENDING_RESPONSE', 'CONFIRMED', 'RESCHEDULE_REQUESTED'].includes(interview.status) && <button type="button" className="primary-button" onClick={onEdit}>Đổi lịch</button>}
+        {onCancel && ['PENDING_RESPONSE', 'CONFIRMED', 'RESCHEDULE_REQUESTED'].includes(interview.status) && <button type="button" className="danger-button" onClick={onCancel}>Hủy lịch</button>}
+      </div>
+    )}
+  </div>
 }
 
-function ResponseForm({ withSchedule = false, submitting, submitLabel = 'Gửi đề xuất', onSubmit }) {
-  return <form className="interview-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); onSubmit({ start: form.get('start'), end: form.get('end'), note: form.get('note') }) }}>{withSchedule && <div className="interview-form-grid"><label>Thời gian bắt đầu<input name="start" type="datetime-local" required /></label><label>Thời gian kết thúc<input name="end" type="datetime-local" required /></label></div>}<label>Ghi chú<textarea name="note" maxLength="5000" placeholder="Thông tin bổ sung (không bắt buộc)" /></label><button className="primary-button" disabled={submitting}>{submitting ? 'Đang xử lý…' : submitLabel}</button></form>
+function ResponseForm({ simulation = false, withSchedule = false, submitting, submitLabel = 'Gửi đề xuất', onSubmit }) {
+  return <form className="interview-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); onSubmit({ start: form.get('start'), end: form.get('end'), note: form.get('note') }) }}>{withSchedule && <div className="interview-form-grid"><label>Thời gian bắt đầu<input name="start" type="datetime-local" required /></label><label>Thời gian kết thúc<input name="end" type="datetime-local" required /></label></div>}{!simulation && <label>Ghi chú<textarea name="note" maxLength="5000" placeholder="Thông tin bổ sung (không bắt buộc)" /></label>}<button className="primary-button" disabled={submitting}>{submitting ? 'Đang xử lý…' : submitLabel}</button></form>
 }
 
 export { InterviewDetail, ResponseForm }

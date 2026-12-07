@@ -17,18 +17,31 @@ export default function CompaniesPage() {
   const [result, setResult] = useState(null)
   const state = result?.query === query ? result : { loading: true, error: '' }
   const requestRef = useRef(0)
+  const currentPage = data.pagination?.page ?? 1
+  const canGoBack = !state.loading && currentPage > 1
+  const canGoForward = !state.loading && currentPage < data.pagination?.totalPages
   useRouteIndexing(!state.error)
   const load = useCallback(() => {
     const request = ++requestRef.current
     setResult({ query, loading: true, error: '' })
-    return companiesApi.list(Object.fromEntries(new URLSearchParams(query))).then((data) => {
+    const params = new URLSearchParams(query)
+    params.delete('includeDemo')
+    return companiesApi.list(Object.fromEntries(params)).then((data) => {
       if (request !== requestRef.current) return
+      const lastPage = Math.max(1, data.pagination.totalPages)
+      if (data.pagination.page > lastPage) {
+        const next = new URLSearchParams(query)
+        if (lastPage === 1) next.delete('page')
+        else next.set('page', String(lastPage))
+        setSearchParams(next, { replace: true })
+        return
+      }
       setData(data)
       setResult({ query, loading: false, error: '' })
     }).catch((error) => {
       if (request === requestRef.current) setResult({ query, loading: false, error: error.message })
     })
-  }, [query])
+  }, [query, setSearchParams])
   useEffect(() => {
     load()
     return () => { requestRef.current += 1 }
@@ -38,6 +51,13 @@ export default function CompaniesPage() {
   function apply(event) {
     event.preventDefault()
     setSearchParams(Object.fromEntries(Object.entries({ ...draft, page: '' }).filter(([, value]) => value)))
+  }
+
+  function changePage(page) {
+    const next = new URLSearchParams(searchParams)
+    if (page === 1) next.delete('page')
+    else next.set('page', String(page))
+    setSearchParams(next)
   }
 
   function resetFilters() {
@@ -60,5 +80,9 @@ export default function CompaniesPage() {
         <Button variant="ghost" onClick={resetFilters}>Đặt lại</Button>
       </form>
     </header>
-  <section className="directory-content" aria-labelledby="company-list-title"><div className="section-title"><div><p className="eyebrow">DANH SÁCH DOANH NGHIỆP</p><h2 id="company-list-title">{state.error || state.loading ? "Danh sách doanh nghiệp" : `${data.pagination?.total || 0} doanh nghiệp đang tuyển`}</h2></div></div>{state.error ? <ErrorState title="Chưa tải được danh sách doanh nghiệp" description={state.error} onRetry={load} /> : state.loading ? <div className="directory-grid" role="progressbar" aria-label="Đang tải danh sách doanh nghiệp">{[1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} height={220} />)}</div> : data.items.length ? <div className="directory-grid">{data.items.map((company) => <article className="directory-card" key={company.id}><CompanyLogo company={company} className="public-logo large" /><div><h3><Link to={`/companies/${company.id}`}>{company.name}</Link></h3><p>{company.industry || 'Chưa cập nhật ngành'}{company.address ? ` · ${company.address}` : ''}</p></div><p>{company.description || 'Doanh nghiệp chưa cập nhật phần giới thiệu.'}</p><div className="directory-card-footer"><strong>{company.activeJobCount} việc làm đang tuyển</strong><Link to={`/companies/${company.id}`}>Xem doanh nghiệp →</Link></div></article>)}</div> : <EmptyState title="Không tìm thấy doanh nghiệp" description="Hãy thử từ khóa khác hoặc đặt lại bộ lọc." />}{!state.error && data.pagination?.totalPages > 1 && <nav className="pagination" aria-label="Phân trang doanh nghiệp">{Array.from({ length: data.pagination.totalPages }, (_, index) => index + 1).map((page) => <button aria-current={data.pagination.page === page ? 'page' : undefined} className={data.pagination.page === page ? 'active' : ''} key={page} onClick={() => setSearchParams((current) => { const next = new URLSearchParams(current); next.set('page', page); return next })}>{page}</button>)}</nav>}</section></main></AppShell>
+  <section className="directory-content" aria-labelledby="company-list-title"><div className="section-title"><div><p className="eyebrow">DANH SÁCH DOANH NGHIỆP</p><h2 id="company-list-title">{state.error || state.loading ? "Danh sách doanh nghiệp" : `${data.pagination?.total || 0} doanh nghiệp đang tuyển`}</h2></div></div>{state.error ? <ErrorState title="Chưa tải được danh sách doanh nghiệp" description={state.error} onRetry={load} /> : state.loading ? <div className="directory-grid" role="progressbar" aria-label="Đang tải danh sách doanh nghiệp">{[1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} height={220} />)}</div> : data.items.length ? <div className="directory-grid">{data.items.map((company) => <article className="directory-card" key={company.id}><CompanyLogo company={company} className="public-logo large" /><div><h3><Link to={`/companies/${company.id}`}>{company.name}</Link></h3><p>{company.industry || 'Chưa cập nhật ngành'}{company.address ? ` · ${company.address}` : ''}</p></div><p>{company.description || 'Doanh nghiệp chưa cập nhật phần giới thiệu.'}</p><div className="directory-card-footer"><strong>{company.activeJobCount} việc làm đang tuyển</strong><Link to={`/companies/${company.id}`}>Xem doanh nghiệp →</Link></div></article>)}</div> : <EmptyState title="Không tìm thấy doanh nghiệp" description="Hãy thử từ khóa khác hoặc đặt lại bộ lọc." />}{!state.error && data.pagination?.totalPages > 1 && <nav className="home-job-pagination" aria-label="Phân trang doanh nghiệp">
+      <button type="button" className="home-arrow" aria-label="Trang trước" aria-disabled={!canGoBack} onClick={() => { if (canGoBack) changePage(currentPage - 1) }}><span aria-hidden="true">‹</span></button>
+      <span role="status">Trang {currentPage} / {data.pagination.totalPages}</span>
+      <button type="button" className="home-arrow" aria-label="Trang sau" aria-disabled={!canGoForward} onClick={() => { if (canGoForward) changePage(currentPage + 1) }}><span aria-hidden="true">›</span></button>
+    </nav>}</section></main></AppShell>
 }

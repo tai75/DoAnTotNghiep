@@ -14,7 +14,8 @@ const {
 } = require('../services/jobWrite.service');
 const { denyLegacyFeature } = require('../services/aiScopePolicy');
 const { publicJobEligibility } = require('../services/publicJobEligibility.service');
-const { canPublishBatchDemo, publicDemoJob, demoModerationNote } = require('../services/batchDemoPublication.service');
+const demo = require('../services/demoApplicationLocal.service');
+const { canPublishBatchDemo, publicDemoJob, demoModerationNote, legacyTestCompanyExclusion } = require('../services/batchDemoPublication.service');
 const { canonicalProvince, includesProvince } = require('../services/jobLocation.service');
 const { experienceQuerySchema, requiredYearsExperienceSchema, experienceWhere } = require('../services/jobExperience.service');
 
@@ -187,7 +188,11 @@ router.get('/', validate(listSchema), asyncHandler(async (req, res) => {
   ];
   const where = {
     ...publicEligibility,
-    company: { ...publicEligibility.company, ...(company ? { name: { contains: company } } : {}) },
+    company: {
+      ...publicEligibility.company,
+      ...legacyTestCompanyExclusion(),
+      ...(company ? { name: { contains: company } } : {})
+    },
     ...(additionalFilters.length ? { AND: additionalFilters } : {}),
     ...(postedAfter ? { createdAt: { gte: postedAfter } } : {}),
     ...(location && !province ? { location: { contains: location } } : {}),
@@ -341,9 +346,9 @@ router.get('/:id/match', authenticate, authorize('CANDIDATE'), validate(matchQue
   });
 }));
 
-router.get('/:id/screening-questions', validate(jobIdSchema), asyncHandler(async (req, res) => {
+router.get('/:id/screening-questions', validate(jobIdSchema), asyncHandler(async (req, res, next) => {
   const job = await prisma.job.findFirst({
-    where: { id: req.params.id, ...publicJobEligibility() },
+    where: { id: req.params.id, AND: [publicJobEligibility(), demo.ordinaryJobWhere()] },
     select: {
       screeningQuestions: {
         orderBy: { id: 'asc' },
@@ -351,7 +356,20 @@ router.get('/:id/screening-questions', validate(jobIdSchema), asyncHandler(async
       }
     }
   });
+  if (!job && demo.enabled() && req.headers.authorization) return next('route');
   if (!job) throw new ApiError(404, 'Không tìm thấy việc làm đang tuyển');
+  res.json({ success: true, data: job.screeningQuestions });
+}));
+
+router.get('/:id/screening-questions', authenticate, authorize('CANDIDATE'), validate(jobIdSchema), asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const job = await prisma.job.findFirst({
+    where: { id: req.params.id, ...demo.eligibleDemoJobWhere() },
+    select: { id: true, companyId: true, moderationNote: true, screeningQuestions: {
+      orderBy: { id: 'asc' }, select: { id: true, type: true, question: true, options: true, isRequired: true }
+    } }
+  });
+  await demo.demoJobAccess(prisma, req.user.id, job);
   res.json({ success: true, data: job.screeningQuestions });
 }));
 
@@ -373,7 +391,13 @@ router.get('/:id', validate(jobIdSchema), asyncHandler(async (req, res) => {
   if (!job) throw new ApiError(404, 'Không tìm thấy việc làm đang tuyển');
   const { _count, ...publicJob } = job;
   const result = publicDemoJob(publicJob);
-  if (result.isDevDemo) return res.json({ success: true, data: { ...withJobCategory(result), applicantCount: _count.applications } });
+  if (result.isDevDemo) {
+    res.set('Cache-Control', 'no-store');
+    const demoApplicationEnabled = Boolean(await demo.approvedCompany(prisma, job.companyId));
+    return res.json({ success: true, data: {
+      ...withJobCategory(result), applicantCount: _count.applications, demoApplicationEnabled
+    } });
+  }
   const viewerKey = crypto.createHash('sha256').update(`${req.ip}|${req.get('user-agent') || ''}`).digest('hex');
   const recentView = await prisma.jobView.findFirst({ where: { jobId: job.id, viewerKey, createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } } });
   if (!recentView) await prisma.jobView.create({ data: { jobId: job.id, viewerKey } });

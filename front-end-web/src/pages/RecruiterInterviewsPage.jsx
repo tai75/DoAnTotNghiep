@@ -48,7 +48,8 @@ export default function RecruiterInterviewsPage() {
   const { refresh: refreshNotifications } = useNotifications()
   const [items, setItems] = useState([])
   const [applications, setApplications] = useState([])
-  const [companyVerified, setCompanyVerified] = useState(null)
+  const [canManageInterviews, setCanManageInterviews] = useState(null)
+  const [demoRecruitment, setDemoRecruitment] = useState(false)
   const [selected, setSelected] = useState(null)
   const [manualEditing, setManualEditing] = useState(null)
   const [cancelOpen, setCancelOpen] = useState(false)
@@ -66,7 +67,7 @@ export default function RecruiterInterviewsPage() {
   const [formError, setFormError] = useState(null)
   const [toast, setToast] = useState(null)
   const prefillId = id ? null : readApplicationId(searchParams)
-  const prefill = useRecruiterApplication(companyVerified ? prefillId : null)
+  const prefill = useRecruiterApplication(canManageInterviews ? prefillId : null)
   const prefillTerminal = prefill.application && isTerminalApplicationStatus(prefill.application.status)
   const targetApplication = prefillTerminal ? null : prefill.application
   const editing = prefillId === null ? manualEditing : targetApplication && { applicationId: targetApplication.id }
@@ -85,9 +86,11 @@ export default function RecruiterInterviewsPage() {
       const company = await recruiterApi.company()
       assertSessionContext(context)
       if (!valid()) return false
-      const verified = company.status === 'ACTIVE' && company.verificationStatus === 'VERIFIED'
-      setCompanyVerified(verified)
-      if (!verified) { setItems([]); setApplications([]); return true }
+      const simulation = company.demoRecruitment === true
+      const allowed = company.status === 'ACTIVE' && (company.verificationStatus === 'VERIFIED' || simulation)
+      setDemoRecruitment(simulation)
+      setCanManageInterviews(allowed)
+      if (!allowed) { setItems([]); setApplications([]); return true }
       const [interviews, managed] = await Promise.all([recruiterInterviewsApi.list({ limit: 50, status: status || undefined }), recruiterApi.applications({ limit: 50 })])
       assertSessionContext(context)
       if (!valid()) return false
@@ -286,7 +289,7 @@ export default function RecruiterInterviewsPage() {
     setManualEditing(selected)
   }
 
-  const applicationHref = companyVerified && selected?.applicationId
+  const applicationHref = canManageInterviews && selected?.applicationId
     ? `/recruiter?section=applications&applicationId=${selected.applicationId}`
     : undefined
 
@@ -300,10 +303,11 @@ export default function RecruiterInterviewsPage() {
         </div>
         <div className="interview-header-actions">
           <Button variant="secondary" aria-disabled={loading} onClick={() => { if (!loading) load(sessionContext) }}>Làm mới</Button>
-          {companyVerified && <Button onClick={openCreate}>Đặt lịch</Button>}
+          {canManageInterviews && <Button onClick={openCreate}>Đặt lịch</Button>}
         </div>
       </header>
-      {companyVerified === false && <div className="interview-error" role="status"><span>Doanh nghiệp cần được xác minh và đang hoạt động trước khi đặt lịch phỏng vấn.</span><Link to="/recruiter?section=company">Xem hồ sơ doanh nghiệp</Link></div>}
+      {demoRecruitment && <p className="board-message">Lịch phỏng vấn trình diễn</p>}
+      {canManageInterviews === false && <div className="interview-error" role="status"><span>Doanh nghiệp cần được xác minh và đang hoạt động trước khi đặt lịch phỏng vấn.</span><Link to="/recruiter?section=company">Xem hồ sơ doanh nghiệp</Link></div>}
       {prefill.loading && <p role="status">Đang tải hồ sơ để đặt lịch…</p>}
       {(prefill.description || prefillTerminal) && <div className="interview-error">
         <ErrorState title="Chưa thể mở form đặt lịch" description={prefill.description || 'Hồ sơ đã kết thúc nên không thể đặt lịch.'} onRetry={prefill.canRetry ? () => prefill.retry() : undefined} />
@@ -320,7 +324,7 @@ export default function RecruiterInterviewsPage() {
           <Skeleton width={100} height={26} /><Skeleton width="62%" height={24} />
           <Skeleton width="80%" /><Skeleton width="45%" /><Skeleton width={112} height={44} />
         </div>)}
-      </div> : error ? <ErrorState title="Chưa tải được lịch phỏng vấn" description={error} onRetry={() => load(sessionContext)} /> : companyVerified && (
+      </div> : error ? <ErrorState title="Chưa tải được lịch phỏng vấn" description={error} onRetry={() => load(sessionContext)} /> : canManageInterviews && (
         items.length ? <div className="interview-grid">
           {items.map(item => <article className="interview-card" key={item.id}>
             <div><span className={`interview-status ${item.status.toLowerCase()}`}>{labels[item.status]}</span><small>Vòng {item.round}</small></div>
@@ -341,7 +345,7 @@ export default function RecruiterInterviewsPage() {
       onClose={() => { if (!savingRef.current) closeForm() }}>
       <InterviewForm key={formKey} applications={formApplications} initial={editing} applicationId={applicationId}
         onApplicationChange={pickApplication} saving={saving} error={formError} onClearError={() => setFormError(null)} onSubmit={save}
-        pending={pending} onRetry={() => save(pending.intent.payload, pending)} onCheck={checkExisting}
+        demoRecruitment={demoRecruitment} pending={pending} onRetry={() => save(pending.intent.payload, pending)} onCheck={checkExisting}
         onNewIntent={() => { if (!savingRef.current) { retain(applicationId, null); setFormError(null) } }} />
     </Modal>}
     {cancelOpen && <Modal open title="Hủy lịch phỏng vấn?" className="recruiter-interview-modal" cycleTab returnFocusTo={formOpener}
@@ -351,7 +355,7 @@ export default function RecruiterInterviewsPage() {
         cancel(new FormData(event.currentTarget).get('note'), event.currentTarget.closest('dialog'))
       }}>
         <p>Người được mời sẽ nhận được thông báo hủy lịch.</p>
-        <Input as="textarea" label="Lý do" name="note" maxLength={5000} />
+        {!demoRecruitment && <Input as="textarea" label="Lý do" name="note" maxLength={5000} />}
         <div className="ui-confirm-actions">
           <Button variant="outline" autoFocus disabled={saving} onClick={() => setCancelOpen(false)}>Quay lại</Button>
           <Button variant="danger" type="submit" disabled={saving}>{saving ? 'Đang xử lý…' : 'Xác nhận hủy'}</Button>
@@ -363,8 +367,9 @@ export default function RecruiterInterviewsPage() {
 }
 
 function InterviewForm({ applications, initial = {}, applicationId, onApplicationChange, saving, error, onClearError, onSubmit,
-  pending, onRetry, onCheck, onNewIntent }) {
-  const [mode, setMode] = useState(initial.mode || 'ONLINE')
+  pending, onRetry, onCheck, onNewIntent, demoRecruitment }) {
+  const [selectedMode, setMode] = useState(initial.mode || 'ONLINE')
+  const mode = demoRecruitment ? 'ONSITE' : selectedMode
   const [transitionReason, setTransitionReason] = useState('')
   const [reasonTouched, setReasonTouched] = useState(false)
   const [fieldErrors, setFieldErrors] = useState({})
@@ -374,7 +379,7 @@ function InterviewForm({ applications, initial = {}, applicationId, onApplicatio
   const formatter = isEditing ? interviewTimeFormatter(timezone) : null
   const invalidEditTimezone = isEditing && !formatter
   const selectedApplication = applications.find((item) => item.id === applicationId)
-  const requiresReason = !initial.id && selectedApplication?.status === 'OFFERED'
+  const requiresReason = !demoRecruitment && !initial.id && selectedApplication?.status === 'OFFERED'
   const reasonInvalid = requiresReason && !transitionReason.trim()
   const reasonError = error?.field === 'transitionReason'
     ? error.message
@@ -422,7 +427,7 @@ function InterviewForm({ applications, initial = {}, applicationId, onApplicatio
     if (!Number.isFinite(end?.getTime())) errors.end = interviewTimeErrors[endError || 'invalid']
     else if (end <= start) errors.end = 'Thời gian kết thúc phải sau thời gian bắt đầu.'
     if (mode === 'ONLINE' && !isSafeMeetingUrl(form.get('meetingUrl'))) errors.meetingUrl = 'Dùng liên kết HTTPS không chứa tên người dùng hoặc mật khẩu.'
-    if (mode === 'ONSITE' && !form.get('location').trim()) errors.location = 'Vui lòng nhập địa chỉ phỏng vấn.'
+    if (!demoRecruitment && mode === 'ONSITE' && !form.get('location').trim()) errors.location = 'Vui lòng nhập địa chỉ phỏng vấn.'
     setFieldErrors(errors)
     const firstError = Object.keys(errors)[0]
     if (firstError) {
@@ -437,7 +442,7 @@ function InterviewForm({ applications, initial = {}, applicationId, onApplicatio
       timezone,
       mode,
       meetingUrl: mode === 'ONLINE' ? form.get('meetingUrl') : undefined,
-      location: mode === 'ONSITE' ? form.get('location') : undefined,
+      location: demoRecruitment ? 'Phòng phỏng vấn mô phỏng · Job Connect' : mode === 'ONSITE' ? form.get('location') : undefined,
       candidateInstructions: form.get('candidateInstructions') || undefined,
       recruiterNote: form.get('recruiterNote') || undefined,
       transitionReason: requiresReason ? transitionReason.trim() : undefined
@@ -466,6 +471,7 @@ function InterviewForm({ applications, initial = {}, applicationId, onApplicatio
           aria-describedby={isEditing ? timezoneLabelId : undefined} defaultValue={interviewInputTime(formatter, initial.scheduledEnd)} />
       </div>
     </div>
+    {demoRecruitment ? <p>Địa điểm: Phòng phỏng vấn mô phỏng · Job Connect</p> : <>
     <fieldset><legend>Hình thức</legend>
       <label><input type="radio" name="mode" checked={mode === 'ONLINE'} onChange={() => setMode('ONLINE')} /> Trực tuyến</label>
       <label><input type="radio" name="mode" checked={mode === 'ONSITE'} onChange={() => setMode('ONSITE')} /> Tại địa điểm</label>
@@ -475,6 +481,7 @@ function InterviewForm({ applications, initial = {}, applicationId, onApplicatio
       : <Input key="onsite" label="Địa điểm" name="location" required maxLength={500} error={fieldErrors.location} defaultValue={initial.location || ''} placeholder="Nhập địa chỉ phỏng vấn" />}
     <Input as="textarea" label="Hướng dẫn cho người tham gia" name="candidateInstructions" maxLength={5000} defaultValue={initial.candidateInstructions || ''} />
     <Input as="textarea" label="Ghi chú nội bộ" name="recruiterNote" maxLength={5000} defaultValue={initial.recruiterNote || ''} />
+    </>}
     {pending && !saving && <div>
       <p role="status">{pending.state === 'checked'
         ? `Đã tìm thấy lịch vòng ${pending.detail.round}. Lịch hiện tại có thể đã thay đổi kể từ lần gửi trước.`

@@ -17,11 +17,13 @@ Giúp người tìm việc tìm vị trí phù hợp và theo dõi hồ sơ, h�
 
 | Vai trò | Chức năng chính |
 | --- | --- |
-| Người tìm việc | Tìm, lọc và lưu tin, xem việc làm đề xuất theo hồ sơ, thiết lập cảnh báo, tạo và quản lý CV, nộp và theo dõi hồ sơ, nhắn tin và theo dõi lịch phỏng vấn. Xem và gửi đánh giá doanh nghiệp khi có hồ sơ ứng tuyển hợp lệ. Quản lý quyền riêng tư của hồ sơ và quyền đồng ý sử dụng AI. |
+| Người tìm việc | Tìm, lọc và lưu tin, xem việc làm đề xuất theo hồ sơ, thiết lập cảnh báo, tạo và quản lý CV, nộp và theo dõi hồ sơ, rút đơn và ứng tuyển lại khi đủ điều kiện, nhắn tin, xác nhận hoặc đề xuất đổi lịch phỏng vấn. Xem và gửi đánh giá doanh nghiệp khi có hồ sơ ứng tuyển hợp lệ. Quản lý quyền riêng tư của hồ sơ và quyền đồng ý sử dụng AI. |
 | Nhà tuyển dụng | Quản lý hồ sơ doanh nghiệp và yêu cầu xác minh, đăng tin, xử lý hồ sơ ứng tuyển, tìm hồ sơ được phép hiển thị, gửi lời mời, nhắn tin và lên lịch phỏng vấn. |
 | Quản trị viên | Xem thống kê, quản lý tài khoản và doanh nghiệp, xử lý yêu cầu xác minh, kiểm duyệt tin tuyển dụng, quản lý và kiểm duyệt đánh giá doanh nghiệp, xử lý báo cáo và tra cứu nhật ký thao tác. |
 
 Job Connect hỗ trợ đăng nhập bằng Google OAuth/OpenID Connect. CV Builder cho phép soạn CV từ mẫu, xem trước, xuất PDF và lưu CV để dùng khi nộp hồ sơ.
+
+Danh sách việc làm và doanh nghiệp dùng nút mũi tên để chuyển trang. Các tin mô phỏng được cấu hình riêng trên DEV Local và có ghi chú trong phần mô tả công việc.
 
 ### Trợ lý AI Gemini
 
