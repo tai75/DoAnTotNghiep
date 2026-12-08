@@ -52,6 +52,38 @@ function PasswordControl({ id, visible, onToggle, visibilityLabel, ...props }) {
   </div>
 }
 
+function AdultConfirmation({ consent, onRefresh }) {
+  const [state, setState] = useState('idle')
+  const busy = useRef(false)
+  if (!consent?.ageNoticeVersion) return null
+
+  async function confirm() {
+    if (busy.current) return
+    busy.current = true
+    setState('pending')
+    try {
+      const reply = await aiConsentApi.confirmAdult(consent.ageNoticeVersion)
+      if (!reply?.confirmed) throw new Error('Xác nhận chưa hoàn tất')
+      await onRefresh()
+      setState('idle')
+    } catch {
+      setState('error')
+    } finally {
+      busy.current = false
+    }
+  }
+
+  return <div className="consent-choice">
+    <p>Trợ lý AI Local dành cho người đủ 18 tuổi trong buổi trình diễn có giám sát.</p>
+    <p>Gemini Free Tier có thể dùng nội dung gửi đến để cải thiện dịch vụ. Hãy hỏi theo tình huống chung và tránh thông tin cá nhân.</p>
+    {consent.adultConfirmed ? <p role="status">Đã xác nhận đủ 18 tuổi cho phiên này.</p> :
+      <Button type="button" variant="outline" onClick={confirm} disabled={state === 'pending'}>
+        {state === 'pending' ? 'Đang xác nhận…' : 'Tôi đủ 18 tuổi và đã đọc lưu ý'}
+      </Button>}
+    {state === 'error' && <p role="alert">Chưa xác nhận được. Bạn có thể thử lại.</p>}
+  </div>
+}
+
 function ConsentList({ consents, isAdmin, disabled, onUpdate, onRefresh }) {
   const items = isAdmin
     ? consents.items.filter(item => item.active || item.expired || withdrawalLabels[item.withdrawalStatus])
@@ -380,6 +412,7 @@ export default function AccountSettingsPage() {
               <span role={consentFeedback.type === 'error' ? 'alert' : 'status'}>{consentFeedback.text}</span>
               {consentFeedback.retry && <Button variant="outline" onClick={retryConsent}>Tải lại lựa chọn AI</Button>}
             </div>}
+            {consents?.eligibility && <AdultConfirmation consent={consents.eligibility} onRefresh={loadConsents} />}
             {consents && <ConsentList consents={consents} isAdmin={isAdmin} disabled={consentActionsDisabled}
               onUpdate={updateConsent} onRefresh={consentFeedback?.retry ? undefined : loadConsents} />}
             {!consents && (consentLoad.error

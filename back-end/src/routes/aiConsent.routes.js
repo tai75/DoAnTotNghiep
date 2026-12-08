@@ -5,12 +5,24 @@ const validate = require('../middleware/validate');
 const { denyLegacyFeature } = require('../services/aiScopePolicy');
 const { authenticate } = require('../middleware/auth');
 const { AI_POLICY_VERSION, AI_SCOPES, grantConsent, listConsents, withdrawConsent } = require('../services/aiConsent.service');
+const { audience, confirmationFrom, noticeVersion } = require('../services/aiDevAudience.service');
 
 const scopeSchema = z.enum(AI_SCOPES);
 const paramsSchema = z.object({ body: z.object({}), params: z.object({ scope: scopeSchema }), query: z.object({}) });
 
 router.get('/consents', authenticate, asyncHandler(async (req, res) => {
-  res.json({ success: true, data: { policyVersion: AI_POLICY_VERSION, provider: 'Google Gemini', items: await listConsents(req.user.id) } });
+  const eligibility = audience && req.user.role === 'CANDIDATE' && Date.now() < audience.expiresAt ? {
+    ageNoticeVersion: noticeVersion,
+    adultConfirmed: Boolean(confirmationFrom(req.get('Cookie'), {
+      id: req.user.id, tokenVersion: req.user.tokenVersion, sessionId: req.authSession.id
+    }))
+  } : undefined;
+  if (eligibility) {
+    res.set('Cache-Control', 'private, no-store');
+    res.vary('Cookie');
+  }
+  res.json({ success: true, data: { policyVersion: AI_POLICY_VERSION, provider: 'Google Gemini',
+    items: await listConsents(req.user.id), ...(eligibility && { eligibility }) } });
 }));
 
 router.put('/consents/:scope', authenticate, validate(paramsSchema), (req, res, next) => {

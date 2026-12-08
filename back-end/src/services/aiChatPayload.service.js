@@ -4,7 +4,7 @@ const { publicJobEligibility } = require('./publicJobEligibility.service');
 const { AiChatError } = require('./aiChatRuntime.service');
 const { OPERATION_ID, LEGACY_ID } = require('./aiChatOperation');
 
-const topics = ['CV_PREP', 'INTERVIEW_PREP', 'PRODUCT_HELP'];
+const topics = ['CV_PREP', 'INTERVIEW_PREP'];
 const OUTPUT_LIMIT = 512;
 const MAX_PROVIDER_BODY = 8192;
 const MAX_PROVIDER_REPLY = 48 * 1024;
@@ -27,6 +27,7 @@ const querySchema = z.object({ turnId: turnId.optional() }).strict();
 const recoveryQuery = z.object({ operationId }).strict();
 const inputSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('search'), keyword }).strict(),
+  z.object({ action: z.literal('prepare'), topic: z.enum(['SEARCH', ...topics]), message: question }).strict(),
   z.object({ action: z.literal('reserve'), operationId, topic, message: question }).strict(),
   z.object({ action: z.literal('dispatch'), operationId, topic, message: question }).strict(),
   z.object({ action: z.literal('fence'), operationId }).strict()
@@ -34,11 +35,10 @@ const inputSchema = z.discriminatedUnion('action', [
 
 const instructions = {
   CV_PREP: 'Hướng dẫn chung cách tổ chức CV: mục tiêu, kỹ năng và ví dụ từ dự án hoặc học tập. Không giả định hồ sơ cá nhân.',
-  INTERVIEW_PREP: 'Gợi ý chuẩn bị phỏng vấn và luyện ví dụ tình huống, việc đã làm và kết quả. Không giả định lịch hẹn cá nhân.',
-  PRODUCT_HELP: 'Các mục có sẵn: Việc làm để lọc tin; Hồ sơ > CV để quản lý CV; Việc của tôi > Đã lưu để xem tin đã lưu; Phỏng vấn để xem lịch; Cài đặt tài khoản để quản lý quyền AI. Không hướng dẫn chức năng khác nếu chưa có căn cứ.'
+  INTERVIEW_PREP: 'Gợi ý chuẩn bị phỏng vấn và luyện ví dụ tình huống, việc đã làm và kết quả. Không giả định lịch hẹn cá nhân.'
 };
 const topicCtas = {
-  CV_PREP: 'RESUME_LIBRARY', INTERVIEW_PREP: 'INTERVIEWS', PRODUCT_HELP: 'SAVED_JOBS'
+  CV_PREP: 'RESUME_LIBRARY', INTERVIEW_PREP: 'INTERVIEWS'
 };
 const providerEnvelope = z.object({
   systemInstruction: z.object({ parts: z.tuple([z.object({ text: z.string() }).strict()]) }).strict(),
@@ -46,10 +46,10 @@ const providerEnvelope = z.object({
   generationConfig: z.object({ maxOutputTokens: z.literal(OUTPUT_LIMIT) }).strict()
 }).strict();
 
-function advicePayload(kind, message) {
+function advicePayload(kind, message, { generalGuidance = false } = {}) {
   const instruction = redactOutbound('Bạn là trợ lý tìm việc Job Connect. Trả lời ngắn bằng tiếng Việt và chỉ dùng văn bản thường. ' +
     'Chỉ trả lời chủ đề được chỉ định. Nói rõ khi thiếu thông tin. Không cung cấp URL, ID của tin, dữ liệu cá nhân hay tuyên bố đã thực hiện thao tác. ' +
-    instructions[kind]);
+    instructions[kind] + (generalGuidance ? ' Chỉ đưa lời khuyên chung. Không đặt tên doanh nghiệp, mô tả tin đang tuyển, hoặc tuyên bố đã tìm thấy một công việc.' : ''));
   const input = redactOutbound(message);
   const payload = providerEnvelope.parse({
     systemInstruction: { parts: [{ text: instruction }] },
@@ -63,7 +63,7 @@ function advicePayload(kind, message) {
 }
 
 const confirmedRejections = new Set([400, 401, 403, 404, 429]);
-async function readAdvice(response) {
+async function readAdvice(response, { generalGuidance = false } = {}) {
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
     if (confirmedRejections.has(response.status)) return { rejected: true };
@@ -102,7 +102,9 @@ async function readAdvice(response) {
     return { invalid: true };
   }
   const message = redactText(parts.map(part => part.text).join('\n')).trim();
-  if (!message || Array.from(message).length > 1800 || unsafe(message, true) || urlOrContact.test(message) || /[<>]/u.test(message)) {
+  const vacancyClaim = /(?:đang tuyển|tin tuyển dụng sau|tôi đã tìm thấy|vị trí đang mở|công ty [\p{Lu}]|doanh nghiệp [\p{Lu}])/u.test(message ?? '');
+  if (!message || Array.from(message).length > 1800 || unsafe(message, true) || urlOrContact.test(message) ||
+    /[<>]/u.test(message) || generalGuidance && vacancyClaim) {
     return { invalid: true };
   }
   return { message };

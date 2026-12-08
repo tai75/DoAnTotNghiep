@@ -17,6 +17,8 @@ const authRateLimit = rateLimit({
   limit: config.authRateLimitMax,
   standardHeaders: true,
   legacyHeaders: false,
+  skipSuccessfulRequests: config.devLocalDemoRateLimits,
+  requestWasSuccessful: (req, res) => req.route?.path === '/login' && res.statusCode === 200,
   message: { success: false, message: 'Quá nhiều yêu cầu xác thực, vui lòng thử lại sau.' }
 });
 const refreshRateLimit = rateLimit({

@@ -91,3 +91,13 @@ back-end/database/job_connect_*.sql
 *.pdf
 /back-end/src/config/startup-activation-profile.json
 **/demo-application-local.profile.json
+
+# Local AI activation and operator state
+**/authority-cutover*.json
+**/sealed-manifest.json
+**/frontend-manifest.json
+**/dev-chat-settings.json
+**/JobConnectUatQa/
+**/candidate-overlay/
+**/rollback-ai-off-overlay/
+**/receipt/

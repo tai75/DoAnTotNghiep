@@ -12,7 +12,6 @@ import ReapplyDialog, { ReapplyBlockedReason } from '../components/ReapplyDialog
 import { Badge, Button, EmptyState, ErrorState, Input, Modal, Skeleton } from '../components/ui'
 import formatSalary from '../utils/formatJobSalary'
 import { canReapply } from '../utils/applicationStatus'
-import { formatMatchNumber, getMatchPresentation, matchCriteria, matchProfileBasis } from '../utils/matchPresentation'
 import { formatJobExperience, jobExperienceLabels, jobExperienceOptions } from '../utils/jobExperience'
 import { formatJobCategory, unclassifiedCategory, unclassifiedCategoryLabel, useJobCategories } from '../hooks/useJobCategories'
 import '../board.css'
@@ -99,92 +98,6 @@ function SearchAlertModal({ filters, context, entry, ownerId, onClose, onCreated
     </Button></div></form>}
     </AlertCreation>
   </Modal>
-}
-
-function MatchPanel({ job, session, returnTo }) {
-  const [match, setMatch] = useState(undefined)
-  const [error, setError] = useState('')
-  const [adding, setAdding] = useState(null)
-  const [added, setAdded] = useState(new Set())
-  const requestScope = useRef(null)
-  const context = session?.context
-
-  useEffect(() => {
-    if (session?.user?.role !== 'CANDIDATE' || !isCurrentSession(context)) return
-    const scope = new AbortController()
-    requestScope.current = scope
-    const isCurrent = () => !scope.signal.aborted && isCurrentSession(context)
-    jobsApi.match(job.id).then((result) => {
-      if (isCurrent()) setMatch(result ?? null)
-    }).catch((requestError) => {
-      if (isCurrent()) setError(requestError.message)
-    })
-    return () => scope.abort()
-  }, [job.id, context, session?.user?.role])
-
-  async function addSkill(skill) {
-    const signal = requestScope.current?.signal
-    const isCurrent = () => signal && !signal.aborted && isCurrentSession(context)
-    if (!skill.id || adding || !isCurrent()) return
-    setAdding(skill.id)
-    try {
-      const profile = await candidateApi.profile()
-      if (!isCurrent()) return
-      const skillIds = (profile.skills || []).map((item) => item.skillId)
-      await candidateApi.updateSkills([...new Set([...skillIds, skill.id])])
-      if (!isCurrent()) return
-      const updatedMatch = await jobsApi.match(job.id, { signal })
-      if (isCurrent()) {
-        setMatch(updatedMatch ?? null)
-        setAdded((current) => new Set([...current, skill.id]))
-      }
-    } catch (requestError) {
-      if (isCurrent()) setError(requestError.message)
-    } finally {
-      if (isCurrent()) setAdding(null)
-    }
-  }
-
-  if (!session) return <section className="match-panel match-panel-login"><h2>Bạn phù hợp thế nào?</h2><p>Đăng nhập để xem mức độ phù hợp của hồ sơ với công việc này.</p><LoginAction returnTo={returnTo}>Đăng nhập để xem</LoginAction></section>
-  if (session.user.role !== 'CANDIDATE') return null
-  if (error) return <section className="match-panel"><h2>Bạn phù hợp thế nào?</h2><p className="board-message error" role="alert">{error}</p></section>
-  if (match === undefined) return <section className="match-panel" aria-busy="true"><h2>Bạn phù hợp thế nào?</h2><Skeleton height={24} /><Skeleton height={16} /></section>
-  if (!Number.isFinite(match?.score)) return <section className="match-panel"><h2>Bạn phù hợp thế nào?</h2><p role="status">Chưa có điểm phù hợp cho việc làm này.</p></section>
-
-  const presentation = getMatchPresentation(match)
-  const matchedSkills = match.matchedSkills ?? []
-  const missingSkills = match.missingSkills ?? []
-  return <section className="match-panel">
-    <h2>Bạn phù hợp thế nào?</h2>
-    <div className="match-summary">
-      <strong>{presentation.title}</strong>
-      {presentation.coverage && <p>{presentation.coverage}</p>}
-      {presentation.note && <p>{presentation.note}</p>}
-    </div>
-    <p className="match-explanation">{matchProfileBasis}</p>
-    <div className="match-components">{Object.entries(matchCriteria).map(([key, label]) => {
-      const criterion = presentation.criteria?.[key]
-      const value = match[`${key}Score`]
-      const hasScore = Number.isFinite(value)
-      const showScore = hasScore && criterion?.state !== 'UNKNOWN' && criterion?.state !== 'NOT_APPLICABLE' && criterion?.reasonCode !== 'SALARY_ABOVE_MAX'
-      return <div className="match-component" key={key}>
-        <div><span>{label}</span><strong>{criterion?.label || (hasScore ? `${formatMatchNumber(value)}/100` : 'Chưa có điểm')}</strong></div>
-        {criterion && <p>{criterion.reason}</p>}
-        {showScore && <>
-          {criterion && <small>Điểm V1 · {formatMatchNumber(value)}/100</small>}
-          <progress aria-label={`Điểm V1 · ${label}`} value={value} max={100} />
-        </>}
-      </div>
-    })}</div>
-    <div className="match-skills">
-      {!presentation.skillNotice && <div><h3>Kỹ năng khớp</h3><div className="skill-chips match-skill-chips">
-        {matchedSkills.length ? matchedSkills.map((skill) => <span className="match-skill matched" key={skill.id || skill.name}>{skill.name}</span>) : <small>Chưa có kỹ năng khớp trong kết quả V1.</small>}
-      </div></div>}
-      {(!presentation.skillNotice || missingSkills.length > 0) && <div><h3>Kỹ năng bắt buộc chưa thấy trong hồ sơ</h3><div className="skill-chips match-skill-chips">
-        {missingSkills.length ? missingSkills.map((skill) => <span className="match-skill missing" key={skill.id || skill.name}>{skill.name}<button type="button" onClick={() => addSkill(skill)} disabled={adding !== null || added.has(skill.id)}>{added.has(skill.id) ? 'Đã thêm' : adding === skill.id ? 'Đang thêm...' : 'Thêm vào hồ sơ'}</button></span>) : <small>Kết quả V1 không liệt kê kỹ năng bắt buộc còn thiếu.</small>}
-      </div></div>}
-    </div>
-  </section>
 }
 
 function FilterDrawerHeader({ closeRef, onClose }) {
@@ -587,7 +500,6 @@ function JobDetail({ job, session, saved, application, saving, applicationLoadin
       <span>Ngành nghề: {formatJobCategory(job.jobCategory)}</span>
       <span>Kinh nghiệm: {formatJobExperience(job.requiredYearsExperience)}</span>
     </div>
-    {!job.isDevDemo && <MatchPanel key={`${job.id}:${session?.context?.generation}`} job={job} session={session} returnTo={returnTo} />}
     <div className="public-detail-copy">
       <h2>Mô tả công việc</h2><p>{job.description}</p>
       {job.isDevDemo && <p>{acceptsApplications
