@@ -4,10 +4,9 @@ import { aiChatApi, captureSessionContext, chatSessionScope, isCurrentSession } 
 import { clearChatMarker, clearMatchingChatOperation, createChatOperationId, legacyTurnPattern, readChatMarker, writeChatMarker } from '../utils/chatRecovery'
 
 const topics = [
-  { id: 'SEARCH', label: 'Tìm kiếm việc làm', prompt: 'Thực tập lập trình' },
+  { id: 'SEARCH', label: 'Tìm việc và doanh nghiệp', prompt: 'Tôi muốn tìm việc lập trình tại Đà Nẵng.' },
   { id: 'CV_PREP', label: 'Chuẩn bị hồ sơ/CV', prompt: 'Sinh viên nên viết CV thế nào?' },
-  { id: 'INTERVIEW_PREP', label: 'Chuẩn bị phỏng vấn', prompt: 'Chuẩn bị gì trước buổi phỏng vấn?' },
-  { id: 'PRODUCT_HELP', label: 'Sử dụng Job Connect', prompt: 'Tôi xem việc làm đã lưu ở đâu?' }
+  { id: 'INTERVIEW_PREP', label: 'Chuẩn bị phỏng vấn', prompt: 'Chuẩn bị gì trước buổi phỏng vấn?' }
 ]
 const openTurnStates = new Set(['RESERVED', 'IN_FLIGHT', 'UNKNOWN'])
 const terminalTurnStates = new Set(['COMPLETED_NO_REPLY', 'FAILED_CONFIRMED'])
@@ -20,18 +19,19 @@ const noReserveCodes = new Set([
 const confirmedDispatchCodes = new Set(['AI_CHAT_CONFIRMED_REJECTED', 'AI_CHAT_RESPONSE_INVALID', 'AI_CHAT_NO_DISPATCH'])
 const admissionDenials = new Set([
   'AI_CHAT_UNKNOWN_CAP', 'AI_CHAT_RATE_LIMITED', 'AI_CHAT_CONSENT_REQUIRED',
-  'AI_CHAT_CONSENT_EXPIRED', 'AI_CHAT_WITHDRAWAL_PENDING'
+  'AI_CHAT_CONSENT_EXPIRED', 'AI_CHAT_WITHDRAWAL_PENDING', 'AI_CHAT_AGE_REQUIRED'
 ])
 const gates = {
   AI_CHAT_DISABLED: 'disabled', AI_CHAT_CONSENT_REQUIRED: 'consent', AI_CHAT_CONSENT_EXPIRED: 'expired',
   AI_CHAT_WITHDRAWAL_PENDING: 'withdrawal', AI_CHAT_PROVIDER_UNAVAILABLE: 'unavailable', AI_CHAT_QUEUE_BUSY: 'unavailable',
   AI_CHAT_RATE_LIMITED: 'rate', AI_CHAT_TURN_IN_PROGRESS: 'pending', AI_CHAT_OUTCOME_UNKNOWN: 'unknown',
-  AI_CHAT_UNKNOWN_CAP: 'cap',
+  AI_CHAT_UNKNOWN_CAP: 'cap', AI_CHAT_AGE_REQUIRED: 'ageRequired',
   AI_CHAT_AUTH_REQUIRED: 'checkError', AI_CHAT_ROLE_FORBIDDEN: 'checkError', AI_CHAT_INVALID_REQUEST: 'inputError'
 }
 const notices = {
   guest: ['Trợ lý dành cho người tìm việc', 'Đăng nhập để kiểm tra quyền sử dụng trợ lý tìm việc.'],
   disabled: ['Trợ lý hiện chưa được bật', 'Bạn vẫn có thể tìm việc hoặc chuẩn bị hồ sơ trực tiếp trên Job Connect.'],
+  ageRequired: ['Cần xác nhận đủ 18 tuổi', 'Xác nhận trong Cài đặt tài khoản để sử dụng trợ lý trên Local.'],
   consent: ['Cần đồng ý sử dụng trợ lý', 'Bạn quản lý quyền AI trong Cài đặt tài khoản.'],
   expired: ['Cần cập nhật đồng ý sử dụng AI', 'Lựa chọn trước đây đã hết hiệu lực. Xem chính sách hiện tại trong Cài đặt tài khoản.'],
   withdrawal: ['Đã ghi nhận yêu cầu rút quyền AI', 'Trợ lý đã dừng nhận câu hỏi mới. Để hoàn tất rút quyền, cần xác nhận kết quả các lượt gửi trước đó. Bạn có thể cần được hỗ trợ.'],
@@ -97,7 +97,7 @@ function answerResult(data, search, operationId) {
     (search ? data.kind !== 'JOB_RESULTS' || !Array.isArray(data.jobs) : data.kind !== 'GUIDANCE' || data.operationId !== operationId)) {
     throw new Error('Kết quả chưa được xác nhận.')
   }
-  const jobs = search ? data.jobs.filter(job => Number.isSafeInteger(job?.id) && job.id > 0 && typeof job.title === 'string').slice(0, 3) : []
+  const jobs = search ? data.jobs.filter(job => Number.isSafeInteger(job?.id) && job.id > 0 && typeof job.title === 'string').slice(0, 5) : []
   const links = []
   for (const item of data.ctas.slice(0, 2)) {
     if (Object.hasOwn(ctas, item?.kind) && (!search || item.kind === 'JOBS')) {
@@ -105,7 +105,7 @@ function answerResult(data, search, operationId) {
       links.push({ to, label, primary: !search })
     }
   }
-  return { text: data.message, jobs, links }
+  return { text: data.message, jobs, links, showCompanies: search && data.showCompanies === true }
 }
 
 function getCapabilityView(capability, seenTurn, failed = false) {
@@ -171,6 +171,7 @@ export default function ChatWidget({ userId, returnTo, mark }) {
   const panelId = useId()
   const guest = !userId
   const search = topic === 'SEARCH'
+  const [needsRephrase, setNeedsRephrase] = useState(false)
   const kind = guest ? 'guest' : view.kind
   const showComposer = kind === 'busy' || (kind === 'ready' && view.capability?.canSend === true)
   const notice = kind === 'failure' ? notices.failure : receiptNotices[view.receiptState] ?? notices[kind]
@@ -397,7 +398,7 @@ export default function ChatWidget({ userId, returnTo, mark }) {
 
   async function send(event) {
     event.preventDefault()
-    if (kind !== 'ready' || !draftValid || !allowed || active.current) return
+    if (kind !== 'ready' || !draftValid || !allowed || needsRephrase || active.current) return
     const composer = event.currentTarget
     const controller = new AbortController()
     active.current = controller
@@ -411,21 +412,31 @@ export default function ChatWidget({ userId, returnTo, mark }) {
       identity = await identityFor()
       if (!current(controller)) return
       if (readChatMarker(identity.scope)) { setView({ kind: 'unknown' }); return }
-      if (!search) {
-        operationId = createChatOperationId()
-        if (!writeChatMarker(identity.scope, operationId)) { setView({ kind: 'storageError' }); return }
-      }
+      setNeedsRephrase(false)
       if (composer.contains(document.activeElement)) content.current?.focus({ preventScroll: true })
       setLastInput(draftSent)
       setExchange({ question: normalized })
       setDraft('')
       setView({ kind: 'busy' })
-      if (search) {
+      let prepared
+      if (priorCapability?.localNaturalQuestions) {
+        phase = 'prepare'
+        prepared = await aiChatApi.submit(identity, controller.signal, { action: 'prepare', ...draftSent })
+        if (!current(controller)) return
+        if (prepared?.kind === 'ADVICE_READY' && topics.some(item => item.id !== 'SEARCH' && item.id === prepared.topic)) {
+          draftSent.topic = prepared.topic
+        } else if (prepared?.kind !== 'JOB_RESULTS') {
+          throw new Error('Kết quả chưa được xác nhận.')
+        }
+      }
+      if (prepared?.kind === 'JOB_RESULTS' || search && !prepared) {
         phase = 'search'
-        const data = await aiChatApi.submit(identity, controller.signal, { action: 'search', keyword: normalized })
+        const data = prepared ?? await aiChatApi.submit(identity, controller.signal, { action: 'search', keyword: normalized })
         if (!current(controller)) return
         setExchange({ question: normalized, answer: answerResult(data, true) })
       } else {
+        operationId = createChatOperationId()
+        if (!writeChatMarker(identity.scope, operationId)) { setView({ kind: 'storageError' }); return }
         phase = 'reserve'
         const reserved = await aiChatApi.submit(identity, controller.signal, { action: 'reserve', operationId, ...draftSent })
         if (!current(controller)) return
@@ -449,7 +460,13 @@ export default function ChatWidget({ userId, returnTo, mark }) {
       setView({ kind: 'ready', capability: priorCapability })
     } catch (error) {
       if (!current(controller)) return
-      if ((phase === 'reserve' || phase === 'dispatch') && admissionDenials.has(error.code)) {
+      if (phase === 'prepare' && error.code === 'AI_CHAT_REPHRASE') {
+        setDraft(normalized)
+        setExchange(null)
+        setNeedsRephrase(true)
+        setView({ kind: 'ready', capability: priorCapability })
+        window.requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
+      } else if ((phase === 'reserve' || phase === 'dispatch') && admissionDenials.has(error.code)) {
         if (!isCurrentSession(identity.context)) return
         await reconcile(identity, controller, { denial: { kind: gates[error.code], retryAt: error.retryAt, operationId } })
       } else if (phase === 'reserve' && noReserveCodes.has(error.code)) {
@@ -499,7 +516,10 @@ export default function ChatWidget({ userId, returnTo, mark }) {
                 {exchange.answer.jobs.map(job => <div className="chat-job" key={job.id}>
                   <strong>{job.title}</strong><p>{[job.company?.name, job.location].filter(value => typeof value === 'string' && value).join(' · ')}</p>
                   <div className="chat-actions"><Link className="chat-action chat-primary" to={'/jobs/' + job.id}
-                    aria-label={'Xem tin: ' + job.title} onClick={close}>Xem tin</Link></div>
+                    aria-label={'Xem tin: ' + job.title} onClick={close}>Xem tin</Link>
+                    {exchange.answer.showCompanies && Number.isSafeInteger(job.company?.id) && job.company.id > 0 &&
+                      <Link className="chat-action" to={'/companies/' + job.company.id} onClick={close}>Xem doanh nghiệp</Link>}
+                  </div>
                 </div>)}
                 <div className="chat-actions">{exchange.answer.links.map(link => <Link key={link.to} to={link.to} onClick={close}
                   className={link.primary ? 'chat-action chat-primary' : 'chat-action'}>{link.label}</Link>)}</div>
@@ -514,7 +534,7 @@ export default function ChatWidget({ userId, returnTo, mark }) {
                 {view.canFence && <button type="button" className="chat-action" onClick={() => check(view.operationId)}>Kết thúc lượt gửi</button>}
                 {kind === 'newQuestion' && <button type="button" className="chat-action chat-primary" onClick={() => check(undefined, true)}>Soạn câu hỏi mới</button>}
                 {kind === 'guest' && <Link className="chat-action chat-primary" to={'/login?' + new URLSearchParams({ returnTo })}>Đăng nhập</Link>}
-                {['consent', 'expired', 'withdrawal'].includes(kind) && <Link className={kind === 'withdrawal' ? 'chat-action' : 'chat-action chat-primary'}
+                {['consent', 'expired', 'withdrawal', 'ageRequired'].includes(kind) && <Link className={kind === 'withdrawal' ? 'chat-action' : 'chat-action chat-primary'}
                   to="/settings" onClick={close}>Mở Cài đặt tài khoản</Link>}
                 {['resolved', 'failure', 'inputError'].includes(kind) && <button type="button" className="chat-action chat-primary" onClick={edit}>
                   {kind === 'resolved' || !lastInput ? 'Nhập câu hỏi mới' : 'Chỉnh câu hỏi'}
@@ -529,21 +549,25 @@ export default function ChatWidget({ userId, returnTo, mark }) {
       </div>
       {showComposer && <form className="chat-composer" onSubmit={send}>
         <div className="chat-topic"><label htmlFor={panelId + '-topic'}>Chủ đề</label>
-          <select id={panelId + '-topic'} value={topic} disabled={kind === 'busy'} onChange={event => { setTopic(event.target.value); setDraft('') }}>
+          <select id={panelId + '-topic'} value={topic} disabled={kind === 'busy'} onChange={event => { setTopic(event.target.value); setDraft(''); setNeedsRephrase(false) }}>
             {topics.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </div>
         <div className="chat-compose-line">
-          <input ref={input} aria-label={search ? 'Từ khóa tìm việc' : 'Câu hỏi tư vấn'} value={draft} disabled={kind === 'busy'}
-            placeholder={search ? 'Nhập từ khóa tìm việc…' : 'Nhập câu hỏi tư vấn…'} maxLength={search ? 240 : 2000}
-            aria-describedby={panelId + '-channel' + (overLimit ? ' ' + panelId + '-limit' : '')}
-            aria-invalid={overLimit || undefined} onChange={event => setDraft(event.target.value)} />
-          <button type="submit" className="chat-action chat-primary" disabled={!draftValid || !allowed || kind === 'busy'}>Gửi</button>
+          <input ref={input} aria-label={search ? 'Câu hỏi tìm việc hoặc doanh nghiệp' : 'Câu hỏi tư vấn'} value={draft} disabled={kind === 'busy'}
+            placeholder={search ? 'Bạn muốn tìm việc gì?' : 'Nhập câu hỏi tư vấn…'} maxLength={search ? 240 : 2000}
+            aria-describedby={panelId + '-channel' + (overLimit ? ' ' + panelId + '-limit' : '') +
+              (needsRephrase ? ' ' + panelId + '-rephrase' : '')}
+            aria-invalid={overLimit || needsRephrase || undefined} onChange={event => { setDraft(event.target.value); setNeedsRephrase(false) }} />
+          <button type="submit" className="chat-action chat-primary" disabled={!draftValid || !allowed || needsRephrase || kind === 'busy'}>Gửi</button>
         </div>
         <p className="chat-channel" id={panelId + '-channel'}>{search ?
           'Tìm việc trên Job Connect. Dữ liệu tìm việc không gửi đến Gemini.' :
-          <><strong>Không nhập thông tin cá nhân.</strong><br />Tư vấn qua Google Gemini. AI có thể trả lời sai.</>}</p>
+          <><strong>Không nhập thông tin cá nhân.</strong><br />Job Connect xử lý câu hỏi trước khi gửi yêu cầu tư vấn đến Google Gemini. AI có thể trả lời sai.</>}</p>
         {overLimit && <p className="chat-channel chat-input-error" id={panelId + '-limit'}>Nội dung vượt giới hạn ký tự.</p>}
+        {needsRephrase && <p className="chat-channel chat-input-error" id={panelId + '-rephrase'}>
+          Hãy hỏi rõ hơn về việc làm, doanh nghiệp, CV hoặc phỏng vấn. Bỏ các chi tiết cá nhân và thử lại.
+        </p>}
       </form>}
     </dialog>}
   </div>

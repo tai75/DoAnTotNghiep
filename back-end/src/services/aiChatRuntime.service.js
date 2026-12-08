@@ -9,6 +9,8 @@ const BLOCKING = 'AI_CHAT_TURN_IN_PROGRESS';
 const UNKNOWN = 'AI_CHAT_OUTCOME_UNKNOWN';
 
 const problems = {
+  AI_CHAT_AGE_REQUIRED: [403, 'Xác nhận đủ 18 tuổi để dùng trợ lý AI trên Local.'],
+  AI_CHAT_REPHRASE: [422, 'Hãy diễn đạt lại câu hỏi về việc làm, doanh nghiệp, CV hoặc phỏng vấn và bỏ các chi tiết cá nhân.'],
   AI_CHAT_DISABLED: [503, 'Trợ lý AI hiện chưa được bật'],
   AI_CHAT_PROVIDER_UNAVAILABLE: [503, 'Dịch vụ AI hiện chưa sẵn sàng'],
   AI_CHAT_CONSENT_REQUIRED: [403, 'Bạn cần đồng ý chính sách AI trước khi sử dụng trợ lý AI'],
@@ -43,9 +45,15 @@ class AiChatError extends Error {
 const actorScope = actorUserId => ({ actorUserId, scope: CHAT_SCOPE });
 const claimUntil = row => Math.min(+row.deadlineAt, +row.createdAt + CLAIM_MS);
 
-function chatEnabledFor(runtime, userId) {
+function chatEnabledFor(runtime, userId, now = Date.now()) {
   return runtime.aiChatEnabled === true && runtime.aiChatRuntimeMode === 'DEV_STANDARD' &&
-    runtime.aiChatDevUserIds?.includes(userId) === true;
+    (runtime.localAudience ? runtime.localAudience.expiresAt > now : runtime.aiChatDevUserIds?.includes(userId) === true);
+}
+
+function ageReason(runtime, ageUntil, now) {
+  if (runtime.localAudience && !(Number.isSafeInteger(ageUntil) && ageUntil > now &&
+      ageUntil <= runtime.localAudience.expiresAt)) return 'AI_CHAT_AGE_REQUIRED';
+  return null;
 }
 
 function providerConfigured(runtime) {
@@ -102,14 +110,15 @@ function pendingBlocker(client, actorId, now) {
 
 async function evaluateAiChatCapability({ user, client, runtimeConfig = config, turnId, now = Date.now(), quota, admission, cap }) {
   if (user.role !== 'CANDIDATE') throw new AiChatError('AI_CHAT_ROLE_FORBIDDEN');
-  const enabled = chatEnabledFor(runtimeConfig, user.id);
+  const enabled = chatEnabledFor(runtimeConfig, user.id, now);
   const provider = enabled && providerConfigured(runtimeConfig);
   const consent = await consentStatus(user.id, client);
   const found = turnId ? await client.aiTransmissionPermit.findFirst({
     where: { ...actorScope(user.id), requestId: turnId, operation: { not: FENCE_OPERATION } }
   }) : null;
   if (turnId && (!found || !LEGACY_ID.test(found.requestId))) throw new AiChatError('AI_CHAT_NOT_FOUND');
-  let reason = primaryReason({ enabled, consentStatus: consent, isProviderConfigured: provider });
+  let reason = (enabled && ageReason(runtimeConfig, user.ageUntil, now)) ||
+    primaryReason({ enabled, consentStatus: consent, isProviderConfigured: provider });
   let owner = {};
   if (!reason) {
     if (admission) {
@@ -125,6 +134,7 @@ async function evaluateAiChatCapability({ user, client, runtimeConfig = config, 
   const nextCheck = owner.error?.retryAt ?? retryAt;
   return { capability: {
     enabled, providerConfigured: provider, eligible: true, consentStatus: consent,
+    ...(runtimeConfig.localAudience && { localNaturalQuestions: true }),
     canSend: !reason && !retryAt && !capped, canSearchJobs: !reason,
     reasonCode: reason || (retryAt ? 'AI_CHAT_RATE_LIMITED' : capped ? 'AI_CHAT_UNKNOWN_CAP' : null),
     ...(nextCheck && { retryAt: nextCheck }), ...(owner.previousUnknown && { previousUnknown: true }),
@@ -133,5 +143,5 @@ async function evaluateAiChatCapability({ user, client, runtimeConfig = config, 
 }
 
 module.exports = { CHAT_SCOPE, WHOLE_TURN_MS, CLAIM_MS, BLOCKING, UNKNOWN, AiChatError,
-  actorScope, claimUntil, chatEnabledFor, providerConfigured, consentStatus, consentReasonCode, primaryReason,
+  actorScope, claimUntil, chatEnabledFor, ageReason, providerConfigured, consentStatus, consentReasonCode, primaryReason,
   turnState, blocker, pendingBlocker, evaluateAiChatCapability };

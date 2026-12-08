@@ -464,10 +464,6 @@ export const jobsApi = {
     return apiRequest(`/jobs?${query.toString()}`, { headers: {} })
   },
   get: (id) => apiRequest(`/jobs/${id}`),
-  match: (id, { includeMatchContext = true, signal } = {}) => apiRequest(
-    `/jobs/${id}/match${includeMatchContext ? '?includeMatchContext=true' : ''}`,
-    { signal, ...(includeMatchContext && { cache: 'no-store' }) }
-  ),
   matchV2: () => Promise.reject(new ApiError('Tính năng này hiện chưa khả dụng.', {
     status: 410, details: { code: 'matching_version_disabled', version: 'v2' }
   })),
@@ -883,6 +879,9 @@ export const recommendationApi = {
 
 export const aiConsentApi = {
   list: () => apiRequest('/ai/consents'),
+  confirmAdult: noticeVersion => apiRequest('/ai/chat/adult-confirmation', {
+    method: 'POST', body: JSON.stringify({ adult: true, acknowledgedFreeTier: true, noticeVersion })
+  }),
   grant: (scope) => apiRequest(`/ai/consents/${scope}`, { method: 'PUT' }),
   withdraw: (scope) => apiRequest(`/ai/consents/${scope}`, { method: 'DELETE' })
 }

@@ -10,18 +10,23 @@ const {
 } = require('./aiConsent.service');
 const {
   CHAT_SCOPE, WHOLE_TURN_MS, CLAIM_MS, BLOCKING, UNKNOWN, AiChatError,
-  actorScope, claimUntil, chatEnabledFor, providerConfigured, consentStatus, primaryReason, blocker, pendingBlocker, evaluateAiChatCapability
+  actorScope, claimUntil, chatEnabledFor, ageReason, providerConfigured, consentStatus, primaryReason, blocker, pendingBlocker, evaluateAiChatCapability
 } = require('./aiChatRuntime.service');
 const { inputSchema, advicePayload, readAdvice, searchJobs, topicCtas } = require('./aiChatPayload.service');
 const { FENCE_OPERATION, FENCE_CODE, FENCE_DIGEST, DAY_MS, OPERATION_ID, requestIdFor, inOperationWindow } =
   require('./aiChatOperation');
 
+const { audience } = require('./aiDevAudience.service');
+const localQuestion = require('./aiLocalQuestion.service');
+
 const chatKey = config.aiChatKeyConfigured ? process.env.AI_CHAT_GEMINI_API_KEY : null;
 const configured = runtime => Boolean(chatKey) && providerConfigured(runtime);
 const startupRuntime = Object.freeze({
-  aiChatEnabled: config.aiChatEnabled && config.nodeEnv === 'development' &&
+  aiChatEnabled: config.aiChatEnabled && (!process.env.AI_CHAT_DEV_AUDIENCE || Boolean(audience)) &&
+    config.nodeEnv === 'development' &&
     config.bindHost === '127.0.0.1' && config.aiOutboundProcessCount === 1,
   aiChatDevUserIds: config.aiChatDevUserIds,
+  localAudience: audience,
   aiChatRuntimeMode: config.aiChatRuntimeMode,
   aiChatKeyConfigured: Boolean(chatKey),
   geminiModel: config.geminiModel, llmTimeoutMs: config.llmTimeoutMs, jwtSecret: config.jwtSecret
@@ -77,8 +82,14 @@ async function verifyActor(tx, actor, now) {
   }
 }
 
-async function requireReady(tx, actor, runtime) {
-  const reason = primaryReason({ enabled: chatEnabledFor(runtime, actor.id),
+function requireAudience(actor, runtime, time) {
+  const reason = !chatEnabledFor(runtime, actor.id, time) ? 'AI_CHAT_DISABLED' : ageReason(runtime, actor.ageUntil, time);
+  if (reason) throw new AiChatError(reason);
+}
+
+async function requireReady(tx, actor, runtime, time) {
+  requireAudience(actor, runtime, time);
+  const reason = primaryReason({ enabled: true,
     isProviderConfigured: configured(runtime), consentStatus: await consentStatus(actor.id, tx) });
   if (reason) throw new AiChatError(reason);
 }
@@ -104,7 +115,8 @@ function intentDigest(runtime, requestId, actor, consent, input) {
   try {
     return createHmac('sha256', key).update(JSON.stringify([
       input.operationId, requestId, actor.id, actor.sessionId, AI_POLICY_VERSION, Number(consent.id),
-      consent.version, runtime.geminiModel, input.topic, input.message
+      consent.version, runtime.geminiModel, input.topic, input.message,
+      ...(runtime.localAudience ? [runtime.localAudience.generation, localQuestion.QUESTION_POLICY, input.projectedPrompt] : [])
     ])).digest('hex');
   } finally { key.fill(0); }
 }
@@ -261,12 +273,13 @@ function buildAiChatTurns(testOptions) {
     return within(now() + SEARCH_MS, now, () => client.$transaction(async tx => {
       await verifyActor(tx, actor, now);
       const { capability } = await evaluateAiChatCapability({
-        user: { id: actor.id, role: 'CANDIDATE' }, client: tx,
+        user: { id: actor.id, role: 'CANDIDATE', ageUntil: actor.ageUntil }, client: tx,
         runtimeConfig: { ...runtime, aiChatKeyConfigured: Boolean(chatKey) && runtime.aiChatKeyConfigured },
         turnId, now: now(), quota, cap: cappedUnknown, admission: ownerAdmission
       });
-      if (capability.canSend && !await stopRuleAllows(tx)) {
-        return { ...capability, canSend: false, reasonCode: 'AI_CHAT_PROVIDER_UNAVAILABLE' };
+      if ((capability.canSend || runtime.localAudience && capability.canSearchJobs) && !await stopRuleAllows(tx)) {
+        return { ...capability, canSend: false, ...(runtime.localAudience && { canSearchJobs: false }),
+          reasonCode: 'AI_CHAT_PROVIDER_UNAVAILABLE' };
       }
       return capability;
     }, settings), unknown);
@@ -278,6 +291,30 @@ function buildAiChatTurns(testOptions) {
     return parsed.data;
   }
 
+  function outboundInput(input) {
+    if (!runtime.localAudience) return input;
+    const planned = localQuestion.groups(input.message, input.topic);
+    if (planned.kind !== 'advice' || planned.topic !== input.topic) throw new AiChatError('AI_CHAT_REPHRASE');
+    return { ...input, projectedPrompt: planned.prompt };
+  }
+
+  async function prepare(actor, rawInput, startedAt) {
+    const input = validAction(rawInput, 'prepare');
+    if (!runtime.localAudience) throw new AiChatError('AI_CHAT_DISABLED');
+    const unavailable = () => new AiChatError('AI_CHAT_PROVIDER_UNAVAILABLE');
+    return within(startedAt + SEARCH_MS, now, () => client.$transaction(async tx => {
+      await verifyActor(tx, actor, now);
+      await requireReady(tx, actor, runtime, now());
+      const consent = await lockConsent(tx, actor);
+      const admission = await ownerAdmission(tx, actor.id, now(), consent);
+      if (admission.error) throw admission.error;
+      await requireStopRule(tx);
+      const planned = localQuestion.groups(input.message, input.topic);
+      if (planned.kind === 'search') return localQuestion.localResults(tx, actor.id, input.message, now());
+      return { kind: 'ADVICE_READY', topic: planned.topic };
+    }, settings), unavailable);
+  }
+
   async function search(owner, rawInput, startedAt) {
     const actor = { ...owner };
     const input = validAction(rawInput, 'search');
@@ -285,10 +322,14 @@ function buildAiChatTurns(testOptions) {
     try {
       return await within(startedAt + SEARCH_MS, now, () => client.$transaction(async tx => {
         await verifyActor(tx, actor, now);
-        await requireReady(tx, actor, runtime);
+        await requireReady(tx, actor, runtime, now());
         const consent = await lockConsent(tx, actor);
         const admission = await ownerAdmission(tx, actor.id, now(), consent);
         if (admission.error) throw admission.error;
+        if (runtime.localAudience) {
+          await requireStopRule(tx);
+          return localQuestion.localResults(tx, actor.id, input.keyword, now());
+        }
         return searchJobs(tx, input.keyword, now());
       }, settings), unavailable);
     } catch (error) {
@@ -299,12 +340,12 @@ function buildAiChatTurns(testOptions) {
 
   async function reserve(owner, rawInput, startedAt) {
     const actor = { ...owner };
-    const input = validAction(rawInput, 'reserve');
+    const input = outboundInput(validAction(rawInput, 'reserve'));
     const requestId = checkedRequestId(actor, input.operationId);
     const deadline = startedAt + WHOLE_TURN_MS;
     return within(deadline, now, () => client.$transaction(async tx => {
       await verifyActor(tx, actor, now);
-      await requireReady(tx, actor, runtime);
+      await requireReady(tx, actor, runtime, now());
       const consent = await lockConsent(tx, actor);
       await requireStopRule(tx);
       const prior = await operationRow(tx, actor, requestId);
@@ -345,7 +386,7 @@ function buildAiChatTurns(testOptions) {
   async function claim(actor, input, requestId, body) {
     return client.$transaction(async tx => {
       await verifyActor(tx, actor, now);
-      await requireReady(tx, actor, runtime);
+      await requireReady(tx, actor, runtime, now());
       const consent = await lockConsent(tx, actor);
       const permit = await operationRow(tx, actor, requestId);
       if (!permit) throw new AiChatError('AI_CHAT_NOT_FOUND');
@@ -391,7 +432,7 @@ function buildAiChatTurns(testOptions) {
   async function beforeTransport(actor, permit) {
     await client.$transaction(async tx => {
       await verifyActor(tx, actor, now);
-      await requireReady(tx, actor, runtime);
+      await requireReady(tx, actor, runtime, now());
       const consent = await lockConsent(tx, actor);
       if (!matchesBinding(permit, consent)) throw noDispatch();
       const current = await tx.aiTransmissionPermit.findFirst({
@@ -425,7 +466,7 @@ function buildAiChatTurns(testOptions) {
             permit.sessionId !== actor.sessionId || permit.requestId !== requestIdFor(actor.id, input.operationId) ||
             permit.operation !== AI_CHAT_OPERATION || permit.scope !== CHAT_SCOPE ||
             permit.model !== runtime.geminiModel || permit.inputDigest !== createHash('sha256').update(body).digest('hex') ||
-            !chatEnabledFor(runtime, actor.id) || !configured(runtime) ||
+            !chatEnabledFor(runtime, actor.id, now()) || ageReason(runtime, actor.ageUntil, now()) || !configured(runtime) ||
             controller.signal.aborted || now() >= cutoff) throw noDispatch();
 
           transportStarted = true;
@@ -433,7 +474,7 @@ function buildAiChatTurns(testOptions) {
             method: 'POST', redirect: 'manual', signal: controller.signal,
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chatKey }, body
           });
-          return readAdvice(response);
+          return readAdvice(response, { generalGuidance: Boolean(runtime.localAudience) });
         }, () => { controller.abort(); return unknown(); });
         if (controller.signal.aborted) throw unknown();
       } catch {
@@ -456,17 +497,18 @@ function buildAiChatTurns(testOptions) {
 
   async function dispatch(owner, rawInput) {
     const actor = { ...owner };
-    const input = validAction(rawInput, 'dispatch');
-    if (!chatEnabledFor(runtime, actor.id)) throw new AiChatError('AI_CHAT_DISABLED');
+    const input = outboundInput(validAction(rawInput, 'dispatch'));
+    requireAudience(actor, runtime, now());
     if (!configured(runtime)) {
       await within(now() + SEARCH_MS, now, () => client.$transaction(async tx => {
         await verifyActor(tx, actor, now);
-        await requireReady(tx, actor, runtime);
+        await requireReady(tx, actor, runtime, now());
       }, settings), unknown);
     }
     const requestId = checkedRequestId(actor, input.operationId);
     const started = now();
-    const body = advicePayload(input.topic, input.message);
+    const body = advicePayload(input.topic, runtime.localAudience ? input.projectedPrompt : input.message,
+      { generalGuidance: Boolean(runtime.localAudience) });
     // A primary status lookup sets the outer bound. The claim independently enforces it under lock.
     const permit = await within(started + SEARCH_MS, now, () => operationRow(client, actor, requestId), unknown);
     if (!permit) throw new AiChatError('AI_CHAT_NOT_FOUND');
@@ -498,7 +540,8 @@ function buildAiChatTurns(testOptions) {
       await verifyActor(tx, actor, now);
       const row = await operationRow(tx, actor, requestId);
       const receipt = recoveryReceipt(operationId, row, await primaryTime(tx));
-      if (!chatEnabledFor(runtime, actor.id) || !configured(runtime) || receipt.state !== 'UNKNOWN' ||
+      if (!chatEnabledFor(runtime, actor.id, now()) || ageReason(runtime, actor.ageUntil, now()) ||
+          !configured(runtime) || receipt.state !== 'UNKNOWN' ||
         !hasUnknownAccounting(row) || isAiRequestActive(requestId) ||
         unknownReadyAt(row) > now() || row.status === 'ACTIVE' && +row.leaseExpiresAt > now()) return receipt;
       const consent = await lockConsent(tx, actor).catch(error => {
@@ -539,7 +582,7 @@ function buildAiChatTurns(testOptions) {
     }, settings), unknown);
   }
 
-  return { read, search, reserve, dispatch, recover, fence };
+  return { read, search, prepare, reserve, dispatch, recover, fence };
 }
 
 const turns = buildAiChatTurns();

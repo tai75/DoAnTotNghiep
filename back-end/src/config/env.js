@@ -88,6 +88,8 @@ module.exports = {
   refreshCookieSameSite,
   apiRateLimitMax: Number(process.env.API_RATE_LIMIT_MAX || 300),
   authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX || 10),
+  devLocalDemoRateLimits: process.env.DEV_LOCAL_DEMO_RATE_LIMITS === 'true' &&
+    nodeEnv === 'development' && process.env.BIND_HOST === '127.0.0.1' && process.env.TRUST_PROXY !== 'true',
   smtp: {
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT || 587),

@@ -27,11 +27,11 @@ Danh sách việc làm và doanh nghiệp dùng nút mũi tên để chuyển tr
 
 ### Trợ lý AI Gemini
 
-- **Tư vấn CV** hỗ trợ cách trình bày mục tiêu, kỹ năng và kinh nghiệm trong CV.
+- **Tư vấn CV và định hướng nghề nghiệp** hỗ trợ cách trình bày mục tiêu, kỹ năng và kinh nghiệm, gợi ý nhóm vị trí và cách chuẩn bị hồ sơ ứng tuyển.
 - **Chuẩn bị phỏng vấn** gợi ý cách chuẩn bị và luyện trả lời bằng các ví dụ tình huống.
-- **Hướng dẫn sử dụng Job Connect** chỉ dẫn các thao tác như lọc việc làm, quản lý CV, xem lịch phỏng vấn và quản lý quyền AI.
+- **Tìm việc bằng câu hỏi tự nhiên** hỗ trợ lọc theo ngành nghề, kỹ năng, địa điểm, mức lương hoặc kinh nghiệm. Trợ lý cũng tìm doanh nghiệp có vị trí phù hợp và gợi ý việc làm theo hồ sơ. Kết quả được lấy từ tin công khai trong Job Connect, tối đa 5 tin mỗi lượt, kèm liên kết chi tiết.
 
-Trợ lý yêu cầu cấu hình Gemini và sự đồng ý của người dùng.
+Trợ lý có ô nhập tự do. Trên DEV Local, mọi người tìm việc đủ điều kiện có thể sử dụng sau khi xác nhận 18+ cho phiên hiện tại và đồng ý trong Cài đặt tài khoản. Tìm việc được xử lý cục bộ. Với câu hỏi tư vấn, backend chỉ gửi phần nội dung đã được kiểm soát, không gửi hồ sơ, CV hoặc thông tin định danh tới Gemini.
 
 ## Kiến trúc và công nghệ
 
@@ -42,7 +42,7 @@ flowchart TB
     Backend -->|Prisma ORM| Database[("MySQL")]
     Backend --> Files["Kho tệp cục bộ"]
     Backend -->|Khi bật đăng nhập Google| OAuth["Google OAuth / OpenID Connect"]
-    Backend -->|Khi bật AI và có sự đồng ý| Gemini["Google Gemini"]
+    Backend -->|Tư vấn khi phiên đủ điều kiện| Gemini["Google Gemini"]
 ```
 
 Frontend dùng React Router, Vite, CSS, Lexend và Recharts. Backend kiểm tra phiên và phân quyền, lưu dữ liệu nghiệp vụ bằng Prisma và MySQL, đồng thời quản lý logo, CV và tệp xác minh trong kho tệp cục bộ. Phiên bản thư viện được khóa trong `package-lock.json` của mỗi thành phần.
@@ -91,7 +91,8 @@ Prisma validate kiểm tra schema mà không kết nối MySQL. Hai lệnh `npm 
 
 - **Google Login.** Cấu hình OAuth theo mẫu backend, đăng ký redirect URI `http://localhost:5173/api/auth/google/callback` và bật `GOOGLE_OAUTH_ENABLED` cùng `VITE_GOOGLE_LOGIN_ENABLED`.
 - **CV Builder.** Bật `CV_BUILDER_ENABLED` và cấp `CV_BUILDER_PREVIEW_SECRET` riêng gồm 64 ký tự hex. Xuất và lưu PDF cần các cờ tương ứng ở hai thành phần. Cài Chromium theo phiên bản Playwright đã khóa bằng `npx --no-install playwright install chromium` trong backend.
-- **Gemini.** Cấu hình `AI_CHAT_ENABLED` và `AI_CHAT_GEMINI_API_KEY` trong backend theo điều kiện của trợ lý AI. Các tích hợp tùy chọn được tắt trong mẫu môi trường.
+- **Giới hạn DEV Local.** Cờ `DEV_LOCAL_DEMO_RATE_LIMITS` chỉ có hiệu lực ở chế độ development, khi backend bind `127.0.0.1` và tắt trust proxy. Giới hạn API chung là 600 yêu cầu/IP/15 phút. Luồng đăng nhập Email giữ giới hạn chống thử mật khẩu và hoàn lại lượt đăng nhập thành công.
+- **Trợ lý AI.** Cấu hình Local cần cửa vận hành được người vận hành phê duyệt, startup Required, xác nhận 18+, consent và giới hạn lượt gửi. Cấu hình dùng Gemini Free Tier, với khóa riêng được cấp qua môi trường bảo mật. Profile và marker thật do người vận hành quản lý riêng. Các tích hợp tùy chọn được tắt trong mẫu môi trường.
 
 ## Kiểm thử
 
